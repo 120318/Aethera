@@ -18,6 +18,7 @@ class MediaProfilePlatform(BaseModel):
     display_url: str | None = None
     fetch_url: str | None = None
     source: str | None = None
+    source_season_number: int | None = None
 
     @field_validator("key")
     @classmethod

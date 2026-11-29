@@ -42,6 +42,10 @@ def _merge_platform(
         display_url = platform.display_url or current.display_url
     elif current_roles & {"airing", "network"}:
         display_url = current.display_url or platform.display_url
+    fetch_url = current.fetch_url or platform.fetch_url
+    source_season_number = current.source_season_number
+    if fetch_url and fetch_url == platform.fetch_url:
+        source_season_number = platform.source_season_number or source_season_number
     platforms[platform.key] = MediaProfilePlatform(
         key=current.key,
         id=current.id or platform.id,
@@ -50,8 +54,9 @@ def _merge_platform(
         region=current.region or platform.region,
         roles=sorted(current_roles | incoming_roles),
         display_url=display_url,
-        fetch_url=current.fetch_url or platform.fetch_url,
+        fetch_url=fetch_url,
         source=current.source or platform.source,
+        source_season_number=source_season_number,
     )
 
 
@@ -86,6 +91,7 @@ def platform_from_vendor(vendor: Vendor) -> MediaProfilePlatform | None:
         display_url=playback_url,
         fetch_url=vendor.url,
         source="douban",
+        source_season_number=vendor.source_season_number,
     )
 
 
@@ -106,6 +112,7 @@ def platform_to_vendor(platform: MediaProfilePlatform) -> Vendor:
         logo=platform.logo,
         url=platform.fetch_url or platform.display_url,
         vtype=platform.source,
+        source_season_number=platform.source_season_number if platform.fetch_url else None,
     )
 
 

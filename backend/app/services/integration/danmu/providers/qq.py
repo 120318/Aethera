@@ -13,6 +13,7 @@ from app.services.integration.danmu.base import BaseDanmuProvider
 from app.services.integration.danmu.episode_matching import danmu_episode_matcher
 from app.services.integration.danmu.models import DanmuEpisodeCandidate, DanmuEpisodeMatch, DanmuFetchInput, DanmuFetchResult
 from app.services.integration.danmu.utils import first_query_value, parse_qq_json, parse_query_from_deeplink, vendor_text
+from app.utils.title_parser import parse_tv_title
 
 
 @dataclass(frozen=True)
@@ -50,6 +51,10 @@ class QQDanmuProvider(BaseDanmuProvider):
                     fallback_vid,
                     absolute_episode_number=request.absolute_episode_number,
                     season_number=request.season_number,
+                    season_linked=(
+                        request.season_number is not None
+                        and vendor.source_season_number == request.season_number
+                    ),
                 )
             if not vid:
                 return None
@@ -94,7 +99,16 @@ class QQDanmuProvider(BaseDanmuProvider):
         *,
         absolute_episode_number: int | None = None,
         season_number: int | None = None,
+        season_linked: bool = False,
     ) -> str | None:
+        if season_linked and season_number and season_number > 1:
+            match = await self._resolve_episode_vid_from_vector_page(
+                client, cid, episode_number, fallback_vid,
+                absolute_episode_number=absolute_episode_number,
+                season_number=season_number, season_linked=True,
+            )
+            return match.candidate.external_id if match.candidate else None
+
         payload = {
             "has_cache": 1,
             "page_params": {
@@ -181,10 +195,15 @@ class QQDanmuProvider(BaseDanmuProvider):
         *,
         absolute_episode_number: int | None = None,
         season_number: int | None = None,
+        season_linked: bool = False,
     ) -> DanmuEpisodeMatch:
         try:
             page_data = await self._fetch_vector_page(client, cid, fallback_vid)
             requested_cid = self._season_cid(page_data, season_number)
+            if season_linked:
+                if requested_cid != cid:
+                    absolute_episode_number = None
+                requested_cid = cid if self._catalog_matches_linked_season(cid, season_number, page_data) else None
             if season_number and season_number > 1 and not requested_cid:
                 return DanmuEpisodeMatch()
             if requested_cid and requested_cid != cid:
@@ -277,19 +296,34 @@ class QQDanmuProvider(BaseDanmuProvider):
         data_mapping = payload_mapping.get("data")
         return data_mapping if type(data_mapping) is dict else {}
 
+    def _catalog_matches_linked_season(self, cid: str, season_number: int | None, *pages) -> bool:
+        numbered_tabs = {
+            (parse_tv_title(title)[1], tab_cid)
+            for page in pages
+            for title, tab_cid in self._season_tabs(page)
+        }
+        linked_labels = {number for number, tab_cid in numbered_tabs if tab_cid == cid}
+        return bool(linked_labels) and linked_labels <= {None, season_number} and not any(
+            number == season_number and tab_cid != cid
+            for number, tab_cid in numbered_tabs
+        )
+
+    def _season_tabs(self, payload) -> list[tuple[str, str]]:
+        tabs = []
+        for params_mapping in self._collect_card_params(payload):
+            card_mapping: dict = params_mapping
+            title = str(card_mapping.get("title") or "").strip()
+            query = parse_qs(str(card_mapping.get("page_context") or ""))
+            cid = first_query_value(query, "cid")
+            if title and cid:
+                tabs.append((title, cid))
+        return tabs
+
     def _season_cid(self, payload, season_number: int | None) -> str | None:
         if not season_number:
             return None
         expected_title = f"第{season_number}季"
-        for params_mapping in self._collect_card_params(payload):
-            card_mapping: dict = params_mapping
-            if str(card_mapping.get("title") or "").strip() != expected_title:
-                continue
-            query_mapping: dict = parse_qs(str(card_mapping.get("page_context") or ""))
-            values = query_mapping.get("cid") or []
-            if values:
-                return values[0]
-        return None
+        return next((cid for title, cid in self._season_tabs(payload) if title == expected_title), None)
 
     def _collect_card_params(self, payload) -> list:
         result = []
