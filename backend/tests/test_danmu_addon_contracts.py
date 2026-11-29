@@ -1433,7 +1433,7 @@ class TestDanmuApplicationService(unittest.IsolatedAsyncioTestCase):
         with TemporaryDirectory() as tmp_dir:
             video_path = Path(tmp_dir) / "Movie.mkv"
             video_path.write_text("video")
-            sidecar_path(video_path, "xml").write_text("xml")
+            sidecar_path(video_path, "xml").write_text(build_xml([DanmuComment(time_seconds=0, text="danmu")]))
 
             self.assertTrue(service._should_backfill_video(media, library_file, video_path, config))
 
@@ -1464,7 +1464,7 @@ class TestDanmuApplicationService(unittest.IsolatedAsyncioTestCase):
 
             self.assertFalse(service._should_backfill_video(media, library_file, video_path, config))
 
-    async def test_backfill_policy_does_not_retry_old_files_with_skipped_danmu_artifacts(self):
+    async def test_backfill_policy_ignores_blocked_ass_path_when_xml_was_skipped(self):
         service = DanmuApplicationService()
         config = AddonsConfig.model_validate({"danmu": {"output_ass": True, "backfill_recent_days": 30}}).danmu
         media_id = MediaID.parse("tmdb:movie:1")
@@ -1473,7 +1473,7 @@ class TestDanmuApplicationService(unittest.IsolatedAsyncioTestCase):
             media_type=MediaType.movie,
             title="Movie",
             year=2026,
-            release_date="2020-01-01",
+            release_date=date.today().isoformat(),
         )
         library_file = LibraryFile(
             id="file-1",
@@ -1510,6 +1510,12 @@ class TestDanmuApplicationService(unittest.IsolatedAsyncioTestCase):
             ]
 
             self.assertFalse(service._should_backfill_video(media, library_file, video_path, config, artifacts=artifacts))
+            self.assertTrue(service._should_backfill_video(media, library_file, video_path, config, artifacts=artifacts[:1]))
+            video_path.with_suffix(".ass").write_text("[Script Info]\nTitle: Regular subtitles")
+            self.assertFalse(service._should_backfill_video(media, library_file, video_path, config, artifacts=artifacts[:1]))
+            self.assertTrue(service._should_backfill_video(media, library_file, video_path, config))
+            video_path.with_suffix(".xml").write_text("<metadata/>")
+            self.assertFalse(service._should_backfill_video(media, library_file, video_path, config))
 
     async def test_backfill_policy_does_not_refresh_recent_watchable_media_with_existing_sidecars(self):
         service = DanmuApplicationService()
@@ -1535,8 +1541,9 @@ class TestDanmuApplicationService(unittest.IsolatedAsyncioTestCase):
         with TemporaryDirectory() as tmp_dir:
             video_path = Path(tmp_dir) / "Movie.mkv"
             video_path.write_text("video")
-            sidecar_path(video_path, "xml").write_text("xml")
-            sidecar_path(video_path, "ass").write_text("ass")
+            comments = [DanmuComment(time_seconds=0, text="danmu")]
+            sidecar_path(video_path, "xml").write_text(build_xml(comments))
+            sidecar_path(video_path, "ass").write_text(build_ass(comments))
 
             self.assertFalse(service._should_backfill_video(media, library_file, video_path, config))
 
