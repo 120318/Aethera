@@ -304,7 +304,7 @@ class QQDanmuProvider(BaseDanmuProvider):
         season_number: int | None,
         absolute_episode_number: int | None,
     ) -> DanmuEpisodeMatch | None:
-        # No season evidence leaves the legacy absolute episode lookup available.
+        # Missing season evidence or a missing numbered episode allows the legacy lookup.
         try:
             page_data = await self._fetch_vector_page(client, cid, fallback_vid)
         except (httpx.HTTPError, ValueError, TypeError):
@@ -321,11 +321,12 @@ class QQDanmuProvider(BaseDanmuProvider):
             return DanmuEpisodeMatch()
         if not linked_labels:
             return None
-        return danmu_episode_matcher.select(
+        match = danmu_episode_matcher.select(
             self._episode_candidates(self._collect_card_params(page_data), cid),
             episode_number,
             absolute_episode_number=absolute_episode_number if season_number in linked_labels else None,
         )
+        return match if match.candidate or match.uses_issue_order else None
 
     def _season_tabs(self, payload) -> list[tuple[str, str]]:
         tabs = []
