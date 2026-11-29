@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+import json
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from app.schemas.domain.media_types import MediaType
 
@@ -10,6 +12,27 @@ class DanmuComment(BaseModel):
     text: str
     mode: str = "scroll"
     color: str = "ffffff"
+
+
+class DanmuColorStyle(BaseModel):
+    model_config = ConfigDict(coerce_numbers_to_str=True)
+
+    color: str | None = None
+    gradient_colors: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def decode_json(cls, value):
+        if type(value) is str:
+            value = json.loads(value)
+        return value if type(value) is dict else {}
+
+    @classmethod
+    def from_payload(cls, value) -> DanmuColorStyle:
+        try:
+            return cls.model_validate(value)
+        except ValidationError:
+            return cls()
 
 
 class DanmuEpisodeCandidate(BaseModel):

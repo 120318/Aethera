@@ -7,13 +7,13 @@ from app.schemas.config import DanmuAddonConfig
 from app.services.application.workflows.danmu.formatters import build_ass, build_xml
 from app.services.integration.danmu.models import DanmuFetchResult
 from app.utils.fs_utils import write_text_file
-from app.utils.media_sidecars import danmu_sidecar_path
+from app.utils.media_sidecars import danmu_sidecar_path, is_danmu_sidecar_path
 
 logger = logging.getLogger("app.application.danmu")
 
 
-def sidecar_path(video_path: Path, suffix: str) -> Path:
-    return danmu_sidecar_path(video_path, suffix)
+def sidecar_path(video_path: Path, suffix: str, *, ass_suffix: str = "") -> Path:
+    return danmu_sidecar_path(video_path, suffix, ass_suffix=ass_suffix)
 
 
 def expected_sidecar_paths(video_path: Path, config: DanmuAddonConfig) -> list[Path]:
@@ -21,8 +21,12 @@ def expected_sidecar_paths(video_path: Path, config: DanmuAddonConfig) -> list[P
     if config.output_xml:
         paths.append(sidecar_path(video_path, "xml"))
     if config.output_ass:
-        paths.append(sidecar_path(video_path, "ass"))
+        paths.append(sidecar_path(video_path, "ass", ass_suffix=config.ass_suffix))
     return paths
+
+
+def danmu_output_conflicts(path: Path) -> bool:
+    return path.is_symlink() or (path.exists() and (not path.is_file() or not is_danmu_sidecar_path(path)))
 
 
 def write_outputs(
@@ -30,6 +34,9 @@ def write_outputs(
     result: DanmuFetchResult,
     config: DanmuAddonConfig,
 ) -> tuple[Path | None, Path | None]:
+    for path in expected_sidecar_paths(video_path, config):
+        if danmu_output_conflicts(path):
+            raise FileExistsError(f"Existing non-danmu file at output path: {path}")
     xml_path: Path | None = None
     ass_path: Path | None = None
     if config.output_xml:
@@ -45,7 +52,7 @@ def write_outputs(
             ),
         )
     if config.output_ass:
-        ass_path = sidecar_path(video_path, "ass")
+        ass_path = sidecar_path(video_path, "ass", ass_suffix=config.ass_suffix)
         write_text_file(
             ass_path,
             build_ass(
@@ -62,6 +69,8 @@ def write_outputs(
 
 def remove_outputs(video_path: Path, config: DanmuAddonConfig) -> None:
     for path in expected_sidecar_paths(video_path, config):
+        if danmu_output_conflicts(path):
+            continue
         try:
             path.unlink(missing_ok=True)
         except OSError as exc:

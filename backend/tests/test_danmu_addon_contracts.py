@@ -29,7 +29,7 @@ from app.services.application.workflows.danmu.source_resolver import DanmuSource
 from app.services.application.workflows.danmu.service import DanmuApplicationService
 from app.services.application.workflows.danmu.duration_guard import danmu_duration_guard
 from app.services.application.workflows.danmu.formatters import build_ass, build_xml
-from app.services.application.workflows.danmu.sidecar_outputs import remove_outputs, sidecar_path
+from app.services.application.workflows.danmu.sidecar_outputs import expected_sidecar_paths, remove_outputs, sidecar_path, write_outputs
 from app.services.integration.danmu.models import DanmuComment, DanmuFetchInput, DanmuFetchResult
 from app.services.integration.danmu.episode_matching import danmu_episode_matcher
 from app.services.integration.danmu.providers.bilibili import BilibiliDanmuProvider
@@ -37,7 +37,7 @@ from app.services.integration.danmu.providers.iqiyi import IqiyiDanmuProvider
 from app.services.integration.danmu.providers.qq import QQDanmuProvider
 from app.services.integration.danmu.providers.youku import YoukuDanmuProvider
 from app.services.integration.danmu.service import DanmuProviderService
-from app.services.integration.danmu.utils import extract_youku_show_id, parse_qq_json
+from app.services.integration.danmu.utils import extract_youku_show_id, parse_bilibili_xml, parse_iqiyi_xml, parse_qq_json
 
 
 def _qq_candidate_matches(candidate, episode_number):
@@ -53,7 +53,8 @@ class TestDanmuAddonContracts(unittest.TestCase):
         self.assertFalse(config.danmu.enabled)
         self.assertEqual(["iqiyi", "bilibili", "youku", "qq"], config.danmu.providers)
         self.assertTrue(config.danmu.output_xml)
-        self.assertTrue(config.danmu.output_ass)
+        self.assertFalse(config.danmu.output_ass)
+        self.assertEqual("", config.danmu.ass_suffix)
         self.assertEqual(60, config.danmu.font_size)
         self.assertEqual(80, config.danmu.font_opacity_percent)
         self.assertEqual(20, config.danmu.scroll_duration_seconds)
@@ -141,6 +142,14 @@ class TestDanmuAddonContracts(unittest.TestCase):
         self.assertIn("Style: Danmu,Arial,60,&H33FFFFFF,", ass)
         self.assertIn(",1,2,0,7,30,30,30,1", ass)
         self.assertIn("Dialogue: 0,0:00:01.00,0:00:21.00,Danmu", ass)
+        self.assertIn(r"\1c&H0000FF&", ass)
+
+    def test_parsers_keep_bilibili_and_iqiyi_colors(self):
+        bilibili = parse_bilibili_xml(b'<i><d p="1,1,25,0">black</d><d p="2,1,25,invalid">white</d></i>')
+        iqiyi = parse_iqiyi_xml(b"<root><bulletInfo><color>20FFF3</color><content>color</content></bulletInfo></root>")
+
+        self.assertEqual(["000000", "ffffff"], [comment.color for comment in bilibili])
+        self.assertEqual("20fff3", iqiyi[0].color)
 
     def test_formatters_use_layout_density_for_xml_and_ass(self):
         comments = [DanmuComment(time_seconds=0, text=f"hello {index}") for index in range(20)]
@@ -365,6 +374,15 @@ class TestDanmuAddonContracts(unittest.TestCase):
 
         self.assertEqual(32, comments[0].time_seconds)
 
+    def test_qq_json_parser_retains_solid_colors_and_uses_first_gradient_color(self):
+        items = [
+            {"content": "solid", "content_style": {"color": "009900"}},
+            {"content": "gradient", "content_style": '{"color":"ffffff","gradient_colors":["FF53FD","FBF076"]}'},
+            {"content": "invalid", "content_style": "broken"},
+        ]
+        comments = parse_qq_json(json.dumps({"barrage_list": items}).encode())
+        self.assertEqual(["009900", "ff53fd", "ffffff"], [comment.color for comment in comments])
+
     def test_qq_cover_page_video_ids_can_resolve_episode_vid(self):
         provider = QQDanmuProvider()
 
@@ -502,7 +520,7 @@ class TestDanmuAddonContracts(unittest.TestCase):
             {
                 "data": {
                     "result": json.dumps(
-                        {"data": {"result": [{"content": "nested", "playat": 2500}]}},
+                        {"data": {"result": [{"content": "nested", "playat": 2500, "propertis": '{"color":16711680}'}]}},
                         ensure_ascii=False,
                     )
                 }
@@ -514,6 +532,7 @@ class TestDanmuAddonContracts(unittest.TestCase):
 
         self.assertEqual("nested", comments[0].text)
         self.assertEqual(2.5, comments[0].time_seconds)
+        self.assertEqual("ff0000", comments[0].color)
 
     def test_qq_episode_vid_falls_back_to_cover_page_video_ids(self):
         class FakeResponse:
@@ -1128,13 +1147,32 @@ class TestDanmuApplicationService(unittest.IsolatedAsyncioTestCase):
             video_path.write_text("video")
             xml_path = sidecar_path(video_path, "xml")
             ass_path = sidecar_path(video_path, "ass")
-            xml_path.write_text("xml")
-            ass_path.write_text("ass")
+            comments = [DanmuComment(time_seconds=0, text="danmu")]
+            xml_path.write_text(build_xml(comments))
+            ass_path.write_text(build_ass(comments))
 
             remove_outputs(video_path, config)
 
             self.assertFalse(xml_path.exists())
             self.assertFalse(ass_path.exists())
+
+    def test_output_paths_and_conflict_preserve_regular_subtitles(self):
+        video = Path("Show.E01.mkv")
+        self.assertEqual([Path("Show.E01.xml")], expected_sidecar_paths(video, AddonsConfig().danmu))
+        config = AddonsConfig.model_validate({"danmu": {"output_ass": True}}).danmu
+        self.assertEqual(Path("Show.E01.ass"), expected_sidecar_paths(video, config)[1])
+        custom = AddonsConfig.model_validate({"danmu": {"output_ass": True, "ass_suffix": ".danmu.zh"}}).danmu
+        self.assertEqual(Path("Show.E01.danmu.zh.ass"), expected_sidecar_paths(video, custom)[1])
+        with TemporaryDirectory() as tmp_dir:
+            video = Path(tmp_dir) / video
+            subtitle = video.with_suffix(".ass")
+            subtitle.write_text("[Script Info]\nTitle: Regular subtitles")
+            result = DanmuFetchResult(provider="test", comments=[DanmuComment(time_seconds=0, text="danmu")])
+            with self.assertRaises(FileExistsError):
+                write_outputs(video, result, config)
+            remove_outputs(video, config)
+            self.assertTrue(subtitle.is_file())
+            self.assertFalse(video.with_suffix(".xml").exists())
 
     async def test_refresh_media_server_after_sidecar_generation(self):
         service = DanmuApplicationService()

@@ -67,6 +67,11 @@
               <span>{{ $t('settings.addons.danmu.outputAss') }}</span>
             </label>
           </div>
+          <div v-if="danmuConfig.output_ass" class="flex flex-col gap-inline">
+            <label for="danmu-ass-suffix" class="text-caption text-muted">{{ $t('settings.addons.danmu.assSuffix') }}</label>
+            <InputText id="danmu-ass-suffix" v-model="danmuConfig.ass_suffix" aria-describedby="danmu-ass-suffix-hint" />
+            <span id="danmu-ass-suffix-hint" class="text-caption text-muted">{{ $t('settings.addons.danmu.assSuffixHint') }}</span>
+          </div>
         </div>
 
         <div class="ui-dialog-section">
@@ -204,6 +209,7 @@ import { useI18n } from 'vue-i18n'
 import Button from 'primevue/button'
 import Checkbox from 'primevue/checkbox'
 import InputNumber from 'primevue/inputnumber'
+import InputText from 'primevue/inputtext'
 import MultiSelect from 'primevue/multiselect'
 import SelectButton from 'primevue/selectbutton'
 import Slider from 'primevue/slider'
@@ -253,7 +259,8 @@ function ensureDanmuConfig() {
       backfill_recent_days: 30,
       backfill_missing_window_days: 90,
       output_xml: true,
-      output_ass: true,
+      output_ass: false,
+      ass_suffix: '',
       font_size: 60,
       font_opacity_percent: 80,
       scroll_duration_seconds: 20,
@@ -407,6 +414,12 @@ async function saveConfig() {
     notification.warn(t('settings.addons.danmu.outputRequired'))
     return
   }
+  const assSuffix = (danmuConfig.value.ass_suffix || '').trim().replace(/^\./, '')
+  if (assSuffix && !/^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/.test(assSuffix)) {
+    notification.warn(t('settings.addons.danmu.assSuffixInvalid'))
+    return
+  }
+  danmuConfig.value.ass_suffix = assSuffix
   try {
     await persistAddons()
     notification.success(t('settings.addons.danmu.saved'))

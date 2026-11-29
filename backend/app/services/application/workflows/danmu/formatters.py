@@ -5,6 +5,8 @@ import html
 import unicodedata
 
 from app.services.integration.danmu.models import DanmuComment
+from app.services.integration.danmu.utils import parse_hex_color
+from app.utils.media_sidecars import DANMU_ASS_MARKER
 
 PLAY_RES_X = 1920
 PLAY_RES_Y = 1080
@@ -120,13 +122,7 @@ def _layout_comments(
 
 
 def _xml_color(value: str | None) -> int:
-    color = str(value or "").strip().lstrip("#")
-    if len(color) != 6:
-        return 16777215
-    try:
-        return int(color, 16)
-    except ValueError:
-        return 16777215
+    return int(parse_hex_color(value) or "ffffff", 16)
 
 
 def build_xml(
@@ -189,6 +185,7 @@ def build_ass(
     lane_height = _lane_height(normalized_font_size)
     rows = [
         "[Script Info]",
+        DANMU_ASS_MARKER,
         "ScriptType: v4.00+",
         f"PlayResX: {PLAY_RES_X}",
         f"PlayResY: {PLAY_RES_Y}",
@@ -213,5 +210,10 @@ def build_ass(
         y = 40 + placed.lane * lane_height
         end_x = -placed.text_width
         text = _ass_escape(comment.text)
-        rows.append(f"Dialogue: 0,{start},{end},Danmu,,0,0,0,,{{\\move({ASS_START_X},{y},{end_x},{y})}}{text}")
+        rgb = _xml_color(comment.color)
+        color = ""
+        if rgb != 0xFFFFFF:
+            blue, green, red = rgb.to_bytes(3, "big")[::-1]
+            color = f"\\1c&H{blue:02X}{green:02X}{red:02X}&"
+        rows.append(f"Dialogue: 0,{start},{end},Danmu,,0,0,0,,{{{color}\\move({ASS_START_X},{y},{end_x},{y})}}{text}")
     return "\n".join(rows)

@@ -9,7 +9,12 @@ from app.schemas.config import DanmuAddonConfig
 from app.schemas.domain.library import LibraryFile, LibraryFileArtifactStatus, LibraryFileArtifactType
 from app.schemas.exception import InvalidRequestException, ResourceNotFoundException
 from app.services.application.workflows.danmu.duration_guard import danmu_duration_guard
-from app.services.application.workflows.danmu.sidecar_outputs import expected_sidecar_paths, remove_outputs, write_outputs
+from app.services.application.workflows.danmu.sidecar_outputs import (
+    danmu_output_conflicts,
+    expected_sidecar_paths,
+    remove_outputs,
+    write_outputs,
+)
 from app.services.domain.library.file_version import LibraryFileVersion, library_file_version
 from app.services.domain.library.operation_lock import library_file_operation_coordinator
 from app.services.domain.library.service import library_service
@@ -108,6 +113,8 @@ class DanmuArtifactCommitter:
         last_error: str | None = None,
     ) -> None:
         for path in expected_sidecar_paths(video_path, config):
+            if danmu_output_conflicts(path):
+                continue
             artifact_type = LibraryFileArtifactType.danmu_xml if path.suffix == ".xml" else LibraryFileArtifactType.danmu_ass
             await library_service.mark_artifact(
                 library_file_id=library_file.id,
