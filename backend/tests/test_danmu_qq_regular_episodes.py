@@ -186,9 +186,10 @@ async def test_qq_later_season_uses_linked_catalog_only_when_season_labels_agree
         _card("第1期下：另一季", "other", cid="season-3"),
     ])
     page["cards"][0]["params"]["title"] = season_title
+    legacy = {"items": [{"item_params": _card("Show_72", "legacy")["params"]}]} if season_linked else {}
     with patch.object(provider, "_fetch_vector_page", AsyncMock(return_value=page)):
         result = await provider._resolve_episode_vid(
-            _legacy_client({}), "season-4", 2, "trailer", season_number=4,
+            _legacy_client(legacy), "season-4", 2, "trailer", season_number=4,
             absolute_episode_number=72, season_linked=season_linked,
         )
     assert result == expected

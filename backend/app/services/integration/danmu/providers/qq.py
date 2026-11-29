@@ -101,13 +101,14 @@ class QQDanmuProvider(BaseDanmuProvider):
         season_number: int | None = None,
         season_linked: bool = False,
     ) -> str | None:
-        if season_linked and season_number and season_number > 1:
-            match = await self._resolve_episode_vid_from_vector_page(
-                client, cid, episode_number, fallback_vid,
+        check_linked_catalog = bool(season_linked and season_number and season_number > 1)
+        if check_linked_catalog:
+            match = await self._resolve_linked_catalog_episode(
+                client, cid, episode_number, fallback_vid, season_number=season_number,
                 absolute_episode_number=absolute_episode_number,
-                season_number=season_number, season_linked=True,
             )
-            return match.candidate.external_id if match.candidate else None
+            if match is not None:
+                return match.candidate.external_id if match.candidate else None
 
         payload = {
             "has_cache": 1,
@@ -163,6 +164,8 @@ class QQDanmuProvider(BaseDanmuProvider):
             match = danmu_episode_matcher.select(legacy_candidates, candidate_episode_number)
             if match.candidate:
                 return match.candidate.external_id
+        if check_linked_catalog:
+            return None
         vector_match = await self._resolve_episode_vid_from_vector_page(
             client,
             cid,
@@ -195,15 +198,10 @@ class QQDanmuProvider(BaseDanmuProvider):
         *,
         absolute_episode_number: int | None = None,
         season_number: int | None = None,
-        season_linked: bool = False,
     ) -> DanmuEpisodeMatch:
         try:
             page_data = await self._fetch_vector_page(client, cid, fallback_vid)
             requested_cid = self._season_cid(page_data, season_number)
-            if season_linked:
-                if requested_cid != cid:
-                    absolute_episode_number = None
-                requested_cid = cid if self._catalog_matches_linked_season(cid, season_number, page_data) else None
             if season_number and season_number > 1 and not requested_cid:
                 return DanmuEpisodeMatch()
             if requested_cid and requested_cid != cid:
@@ -296,16 +294,37 @@ class QQDanmuProvider(BaseDanmuProvider):
         data_mapping = payload_mapping.get("data")
         return data_mapping if type(data_mapping) is dict else {}
 
-    def _catalog_matches_linked_season(self, cid: str, season_number: int | None, *pages) -> bool:
+    async def _resolve_linked_catalog_episode(
+        self,
+        client: httpx.AsyncClient,
+        cid: str,
+        episode_number: int,
+        fallback_vid: str | None,
+        *,
+        season_number: int | None,
+        absolute_episode_number: int | None,
+    ) -> DanmuEpisodeMatch | None:
+        # No season evidence leaves the legacy absolute episode lookup available.
+        try:
+            page_data = await self._fetch_vector_page(client, cid, fallback_vid)
+        except (httpx.HTTPError, ValueError, TypeError):
+            return None
         numbered_tabs = {
             (parse_tv_title(title)[1], tab_cid)
-            for page in pages
-            for title, tab_cid in self._season_tabs(page)
+            for title, tab_cid in self._season_tabs(page_data)
         }
         linked_labels = {number for number, tab_cid in numbered_tabs if tab_cid == cid}
-        return bool(linked_labels) and linked_labels <= {None, season_number} and not any(
+        if linked_labels - {None, season_number} or any(
             number == season_number and tab_cid != cid
             for number, tab_cid in numbered_tabs
+        ):
+            return DanmuEpisodeMatch()
+        if not linked_labels:
+            return None
+        return danmu_episode_matcher.select(
+            self._episode_candidates(self._collect_card_params(page_data), cid),
+            episode_number,
+            absolute_episode_number=absolute_episode_number if season_number in linked_labels else None,
         )
 
     def _season_tabs(self, payload) -> list[tuple[str, str]]:

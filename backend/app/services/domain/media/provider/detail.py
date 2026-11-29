@@ -39,16 +39,13 @@ T = TypeVar("T")
 class DoubanMediaContext:
     detail: ProviderMediaDetail | None = None
 
-    @property
-    def vendors(self) -> list[Vendor]:
-        return list(self.detail.vendors) if self.detail else []
-
     def vendors_for_season(self, season_number: int | None) -> list[Vendor]:
+        vendors = list(self.detail.vendors or []) if self.detail else []
         if not season_number:
-            return self.vendors
+            return vendors
         return [
             vendor.model_copy(update={"source_season_number": season_number})
-            for vendor in self.vendors
+            for vendor in vendors
         ]
 
     @property
@@ -286,7 +283,9 @@ class MediaProviderDetail:
             )
             return None
 
-        douban_vendors = dedupe_vendors(detail.vendors or [])
+        douban_vendors = dedupe_vendors(DoubanMediaContext(detail=detail).vendors_for_season(
+            season_number if lookup.media_type == MediaType.tv else None,
+        ))
         merged_vendors = douban_vendors + [
             vendor for vendor in tmdb_vendors
             if vendor.name and vendor.name not in {existing.name for existing in douban_vendors if existing.name}
