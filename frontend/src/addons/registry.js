@@ -58,7 +58,6 @@ const BUILTIN_ADDONS = {
       backfill_interval_seconds: 21600,
       backfill_recent_days: 30,
       backfill_missing_window_days: 90,
-      output_xml: true,
       output_ass: false,
       ass_suffix: '',
       font_size: 60,

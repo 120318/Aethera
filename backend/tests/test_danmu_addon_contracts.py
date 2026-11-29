@@ -52,7 +52,6 @@ class TestDanmuAddonContracts(unittest.TestCase):
 
         self.assertFalse(config.danmu.enabled)
         self.assertEqual(["iqiyi", "bilibili", "youku", "qq"], config.danmu.providers)
-        self.assertTrue(config.danmu.output_xml)
         self.assertFalse(config.danmu.output_ass)
         self.assertEqual("", config.danmu.ass_suffix)
         self.assertEqual(60, config.danmu.font_size)
@@ -135,10 +134,10 @@ class TestDanmuAddonContracts(unittest.TestCase):
     def test_formatters_use_configured_size_and_speed(self):
         comments = [DanmuComment(time_seconds=1.0, text="hello", color="#ff0000")]
 
-        xml = build_xml(comments, font_size=60)
+        xml = build_xml(comments)
         ass = build_ass(comments, font_size=60, font_opacity_percent=80, scroll_duration_seconds=20)
 
-        self.assertIn('p="1.000,1,60,16711680,0,0,0,0"', xml)
+        self.assertIn('p="1.000,1,25,16711680,0,0,0,0"', xml)
         self.assertIn("Style: Danmu,Arial,60,&H33FFFFFF,", ass)
         self.assertIn(",1,2,0,7,30,30,30,1", ass)
         self.assertIn("Dialogue: 0,0:00:01.00,0:00:21.00,Danmu", ass)
@@ -151,21 +150,21 @@ class TestDanmuAddonContracts(unittest.TestCase):
         self.assertEqual(["000000", "ffffff"], [comment.color for comment in bilibili])
         self.assertEqual("20fff3", iqiyi[0].color)
 
-    def test_formatters_use_layout_density_for_xml_and_ass(self):
+    def test_xml_keeps_comments_ass_layout_drops(self):
         comments = [DanmuComment(time_seconds=0, text=f"hello {index}") for index in range(20)]
 
-        xml = build_xml(comments, font_size=60, density_percent=20)
+        xml = build_xml(comments)
         ass = build_ass(comments, font_size=60, density_percent=20)
 
-        self.assertEqual(xml.count("<d "), ass.count("Dialogue:"))
-        self.assertLess(xml.count("<d "), len(comments))
+        self.assertEqual(len(comments), xml.count("<d "))
+        self.assertLess(ass.count("Dialogue:"), len(comments))
 
     def test_layout_density_is_not_a_direct_percentage_count(self):
         comments = [DanmuComment(time_seconds=float(index), text=f"hello {index}") for index in range(10)]
 
-        xml = build_xml(comments, font_size=60, density_percent=50)
+        ass = build_ass(comments, font_size=60, density_percent=50)
 
-        self.assertNotEqual(5, xml.count("<d "))
+        self.assertNotEqual(5, ass.count("Dialogue:"))
 
     def test_ass_layout_drops_overlapping_same_time_comments(self):
         comments = [DanmuComment(time_seconds=1, text=f"hello {index}") for index in range(20)]
@@ -1141,7 +1140,7 @@ class TestDanmuApplicationService(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(await danmu_duration_guard.has_duration_mismatch(Path("/library/E01.mkv"), result, config))
 
     async def test_remove_outputs_deletes_existing_sidecars(self):
-        config = AddonsConfig.model_validate({"danmu": {"output_xml": True, "output_ass": True}}).danmu
+        config = AddonsConfig.model_validate({"danmu": {"output_ass": True}}).danmu
         with TemporaryDirectory() as tmp_dir:
             video_path = Path(tmp_dir) / "E01.mkv"
             video_path.write_text("video")
@@ -1159,7 +1158,7 @@ class TestDanmuApplicationService(unittest.IsolatedAsyncioTestCase):
     def test_output_paths_and_conflict_preserve_regular_subtitles(self):
         video = Path("Show.E01.mkv")
         self.assertEqual([Path("Show.E01.xml")], expected_sidecar_paths(video, AddonsConfig().danmu))
-        config = AddonsConfig.model_validate({"danmu": {"output_ass": True}}).danmu
+        config = AddonsConfig.model_validate({"danmu": {"output_xml": False, "output_ass": True}}).danmu
         self.assertEqual(Path("Show.E01.ass"), expected_sidecar_paths(video, config)[1])
         custom = AddonsConfig.model_validate({"danmu": {"output_ass": True, "ass_suffix": ".danmu.zh"}}).danmu
         self.assertEqual(Path("Show.E01.danmu.zh.ass"), expected_sidecar_paths(video, custom)[1])
@@ -1168,8 +1167,11 @@ class TestDanmuApplicationService(unittest.IsolatedAsyncioTestCase):
             subtitle = video.with_suffix(".ass")
             subtitle.write_text("[Script Info]\nTitle: Regular subtitles")
             result = DanmuFetchResult(provider="test", comments=[DanmuComment(time_seconds=0, text="danmu")])
-            with self.assertRaises(FileExistsError):
-                write_outputs(video, result, config)
+            xml, ass = write_outputs(video, result, config)
+            self.assertEqual(video.with_suffix(".xml"), xml)
+            self.assertTrue(xml.is_file())
+            self.assertIsNone(ass)
+            self.assertIn("Title: Regular subtitles", subtitle.read_text())
             remove_outputs(video, config)
             self.assertTrue(subtitle.is_file())
             self.assertFalse(video.with_suffix(".xml").exists())
@@ -1288,7 +1290,7 @@ class TestDanmuApplicationService(unittest.IsolatedAsyncioTestCase):
     async def test_generation_does_not_write_sidecars_after_library_file_is_deleted(self):
         service = DanmuApplicationService()
         config = AddonsConfig.model_validate(
-            {"danmu": {"enabled": True, "output_xml": True, "output_ass": True}}
+            {"danmu": {"enabled": True, "output_ass": True}}
         ).danmu
         media = self._media(
             vendors=[Vendor(id="youku", name="Youku", url="http://v.youku.com/v_show/id_XNDQ1.html")],
@@ -1409,7 +1411,7 @@ class TestDanmuApplicationService(unittest.IsolatedAsyncioTestCase):
 
     async def test_backfill_policy_generates_when_recent_configured_sidecar_missing(self):
         service = DanmuApplicationService()
-        config = AddonsConfig.model_validate({"danmu": {"output_xml": True, "output_ass": True}}).danmu
+        config = AddonsConfig.model_validate({"danmu": {"output_ass": True}}).danmu
         media_id = MediaID.parse("tmdb:movie:1")
         media = self._media(
             media_id=media_id,
@@ -1437,7 +1439,7 @@ class TestDanmuApplicationService(unittest.IsolatedAsyncioTestCase):
 
     async def test_backfill_policy_ignores_old_missing_sidecars_without_skipped_artifacts(self):
         service = DanmuApplicationService()
-        config = AddonsConfig.model_validate({"danmu": {"output_xml": True, "output_ass": True, "backfill_recent_days": 30}}).danmu
+        config = AddonsConfig.model_validate({"danmu": {"output_ass": True, "backfill_recent_days": 30}}).danmu
         media_id = MediaID.parse("tmdb:movie:1")
         media = self._media(
             media_id=media_id,
@@ -1464,7 +1466,7 @@ class TestDanmuApplicationService(unittest.IsolatedAsyncioTestCase):
 
     async def test_backfill_policy_does_not_retry_old_files_with_skipped_danmu_artifacts(self):
         service = DanmuApplicationService()
-        config = AddonsConfig.model_validate({"danmu": {"output_xml": True, "output_ass": True, "backfill_recent_days": 30}}).danmu
+        config = AddonsConfig.model_validate({"danmu": {"output_ass": True, "backfill_recent_days": 30}}).danmu
         media_id = MediaID.parse("tmdb:movie:1")
         media = self._media(
             media_id=media_id,
@@ -1511,7 +1513,7 @@ class TestDanmuApplicationService(unittest.IsolatedAsyncioTestCase):
 
     async def test_backfill_policy_does_not_refresh_recent_watchable_media_with_existing_sidecars(self):
         service = DanmuApplicationService()
-        config = AddonsConfig.model_validate({"danmu": {"output_xml": True, "output_ass": True, "backfill_recent_days": 30}}).danmu
+        config = AddonsConfig.model_validate({"danmu": {"output_ass": True, "backfill_recent_days": 30}}).danmu
         media_id = MediaID.parse("tmdb:movie:1")
         media = self._media(
             media_id=media_id,

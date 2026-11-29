@@ -17,9 +17,7 @@ def sidecar_path(video_path: Path, suffix: str, *, ass_suffix: str = "") -> Path
 
 
 def expected_sidecar_paths(video_path: Path, config: DanmuAddonConfig) -> list[Path]:
-    paths: list[Path] = []
-    if config.output_xml:
-        paths.append(sidecar_path(video_path, "xml"))
+    paths = [sidecar_path(video_path, "xml")]
     if config.output_ass:
         paths.append(sidecar_path(video_path, "ass", ass_suffix=config.ass_suffix))
     return paths
@@ -33,37 +31,28 @@ def write_outputs(
     video_path: Path,
     result: DanmuFetchResult,
     config: DanmuAddonConfig,
-) -> tuple[Path | None, Path | None]:
-    for path in expected_sidecar_paths(video_path, config):
-        if danmu_output_conflicts(path):
-            raise FileExistsError(f"Existing non-danmu file at output path: {path}")
-    xml_path: Path | None = None
-    ass_path: Path | None = None
-    if config.output_xml:
-        xml_path = sidecar_path(video_path, "xml")
-        write_text_file(
-            xml_path,
-            build_xml(
-                result.comments,
-                font_size=config.font_size,
-                scroll_duration_seconds=config.scroll_duration_seconds,
-                density_percent=config.density_percent,
-                display_area=config.display_area,
-            ),
-        )
-    if config.output_ass:
-        ass_path = sidecar_path(video_path, "ass", ass_suffix=config.ass_suffix)
-        write_text_file(
-            ass_path,
-            build_ass(
-                result.comments,
-                font_size=config.font_size,
-                font_opacity_percent=config.font_opacity_percent,
-                scroll_duration_seconds=config.scroll_duration_seconds,
-                density_percent=config.density_percent,
-                display_area=config.display_area,
-            ),
-        )
+) -> tuple[Path, Path | None]:
+    xml_path = sidecar_path(video_path, "xml")
+    if danmu_output_conflicts(xml_path):
+        raise FileExistsError(f"Existing non-danmu file at output path: {xml_path}")
+    write_text_file(xml_path, build_xml(result.comments))
+    if not config.output_ass:
+        return xml_path, None
+    ass_path = sidecar_path(video_path, "ass", ass_suffix=config.ass_suffix)
+    if danmu_output_conflicts(ass_path):
+        logger.warning("Skipping ASS conversion because the output path is in use: %s", ass_path)
+        return xml_path, None
+    write_text_file(
+        ass_path,
+        build_ass(
+            result.comments,
+            font_size=config.font_size,
+            font_opacity_percent=config.font_opacity_percent,
+            scroll_duration_seconds=config.scroll_duration_seconds,
+            density_percent=config.density_percent,
+            display_area=config.display_area,
+        ),
+    )
     return xml_path, ass_path
 
 

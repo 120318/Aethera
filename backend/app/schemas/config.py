@@ -437,7 +437,6 @@ class DanmuAddonConfig(BaseModel):
     backfill_interval_seconds: int = 21600
     backfill_recent_days: int = 30
     backfill_missing_window_days: int = 90
-    output_xml: bool = True
     output_ass: bool = False
     ass_suffix: str = ""
     font_size: int = 60

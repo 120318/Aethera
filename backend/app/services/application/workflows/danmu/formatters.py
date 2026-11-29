@@ -125,28 +125,13 @@ def _xml_color(value: str | None) -> int:
     return int(parse_hex_color(value) or "ffffff", 16)
 
 
-def build_xml(
-    comments: list[DanmuComment],
-    *,
-    font_size: int = 60,
-    scroll_duration_seconds: int = 20,
-    density_percent: int = 20,
-    display_area: str = "top",
-) -> str:
-    normalized_font_size = _normalize_font_size(font_size)
+def build_xml(comments: list[DanmuComment]) -> str:
     rows = ['<?xml version="1.0" encoding="UTF-8"?>', "<i>"]
-    for placed in _layout_comments(
-        comments,
-        font_size=font_size,
-        scroll_duration_seconds=scroll_duration_seconds,
-        density_percent=density_percent,
-        display_area=display_area,
-    ):
-        comment = placed.comment
+    for comment in sorted(comments, key=lambda item: max(float(item.time_seconds), 0.0)):
         time_value = max(float(comment.time_seconds), 0.0)
         text = html.escape(comment.text or "", quote=False)
         color = _xml_color(comment.color)
-        rows.append(f'<d p="{time_value:.3f},1,{normalized_font_size},{color},0,0,0,0">{text}</d>')
+        rows.append(f'<d p="{time_value:.3f},1,25,{color},0,0,0,0">{text}</d>')
     rows.append("</i>")
     return "\n".join(rows)
 

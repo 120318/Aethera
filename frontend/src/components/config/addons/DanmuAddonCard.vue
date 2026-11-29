@@ -56,25 +56,6 @@
         </div>
 
         <div class="ui-dialog-section">
-          <label class="ui-dialog-item-title block">{{ $t('settings.addons.danmu.output') }}</label>
-          <div class="flex items-center gap-container flex-wrap">
-            <label class="flex items-center gap-inline text-caption text-muted">
-              <Checkbox v-model="danmuConfig.output_xml" binary input-id="danmu-output-xml" />
-              <span>{{ $t('settings.addons.danmu.outputXml') }}</span>
-            </label>
-            <label class="flex items-center gap-inline text-caption text-muted">
-              <Checkbox v-model="danmuConfig.output_ass" binary input-id="danmu-output-ass" />
-              <span>{{ $t('settings.addons.danmu.outputAss') }}</span>
-            </label>
-          </div>
-          <div v-if="danmuConfig.output_ass" class="flex flex-col gap-inline">
-            <label for="danmu-ass-suffix" class="text-caption text-muted">{{ $t('settings.addons.danmu.assSuffix') }}</label>
-            <InputText id="danmu-ass-suffix" v-model="danmuConfig.ass_suffix" aria-describedby="danmu-ass-suffix-hint" />
-            <span id="danmu-ass-suffix-hint" class="text-caption text-muted">{{ $t('settings.addons.danmu.assSuffixHint') }}</span>
-          </div>
-        </div>
-
-        <div class="ui-dialog-section">
           <label class="ui-dialog-item-title block">{{ $t('settings.addons.danmu.backfill') }}</label>
           <div class="flex flex-col gap-item">
             <div class="flex items-center gap-item">
@@ -111,85 +92,101 @@
         </div>
 
         <div class="ui-dialog-section">
-          <label class="ui-dialog-item-title block">{{ $t('settings.addons.danmu.preview') }}</label>
-          <div class="danmu-preview" :class="previewAreaClass" :style="previewStyle">
-            <div
-              v-for="line in previewLines"
-              :key="`${previewAnimationKey}-${line.index}`"
-              class="danmu-preview-line"
-              :style="line.style"
-            >
-              {{ line.text }}
-            </div>
-          </div>
+          <label class="ui-dialog-item-title block">{{ $t('settings.addons.danmu.output') }}</label>
+          <label class="flex items-center gap-inline text-caption text-muted">
+            <Checkbox v-model="danmuConfig.output_ass" binary input-id="danmu-output-ass" />
+            <span>{{ $t('settings.addons.danmu.outputAss') }}</span>
+          </label>
         </div>
 
-        <div class="flex flex-col gap-container">
+        <div v-if="danmuConfig.output_ass" class="flex flex-col gap-container">
           <div class="ui-dialog-section">
-            <div class="danmu-control-header">
-              <label for="danmu-font-size" class="ui-dialog-item-title">{{ $t('settings.addons.danmu.fontSize') }}</label>
-              <InputNumber
-                v-model="danmuConfig.font_size"
-                input-id="danmu-font-size"
-                class="danmu-control-number"
-                :min="18"
-                :max="96"
-              />
-            </div>
-            <Slider v-model="danmuConfig.font_size" :min="18" :max="96" :step="2" />
+            <label for="danmu-ass-suffix" class="ui-dialog-item-title block">{{ $t('settings.addons.danmu.assSuffix') }}</label>
+            <InputText id="danmu-ass-suffix" v-model="assSuffixDraft" aria-describedby="danmu-ass-suffix-hint" />
+            <span id="danmu-ass-suffix-hint" class="text-caption text-muted">{{ $t('settings.addons.danmu.assSuffixHint') }}</span>
           </div>
+
           <div class="ui-dialog-section">
-            <div class="danmu-control-header">
-              <label for="danmu-scroll-duration" class="ui-dialog-item-title">{{ $t('settings.addons.danmu.scrollDuration') }}</label>
-              <InputNumber
-                v-model="danmuConfig.scroll_duration_seconds"
-                input-id="danmu-scroll-duration"
-                class="danmu-control-number"
-                :min="5"
-                :max="35"
-              />
+            <label class="ui-dialog-item-title block">{{ $t('settings.addons.danmu.preview') }}</label>
+            <div class="danmu-preview" :class="previewAreaClass" :style="previewStyle">
+              <div
+                v-for="line in previewLines"
+                :key="`${previewAnimationKey}-${line.index}`"
+                class="danmu-preview-line"
+                :style="line.style"
+              >
+                {{ line.text }}
+              </div>
             </div>
-            <Slider v-model="danmuConfig.scroll_duration_seconds" :min="5" :max="35" :step="1" />
           </div>
-          <div class="ui-dialog-section">
-            <div class="danmu-control-header">
-              <label for="danmu-opacity" class="ui-dialog-item-title">{{ $t('settings.addons.danmu.opacity') }}</label>
-              <InputNumber
-                v-model="danmuConfig.font_opacity_percent"
-                input-id="danmu-opacity"
-                class="danmu-control-number"
-                suffix="%"
-                :min="30"
-                :max="100"
-              />
+
+          <div class="flex flex-col gap-container">
+            <div class="ui-dialog-section">
+              <div class="danmu-control-header">
+                <label for="danmu-font-size" class="ui-dialog-item-title">{{ $t('settings.addons.danmu.fontSize') }}</label>
+                <InputNumber
+                  v-model="danmuConfig.font_size"
+                  input-id="danmu-font-size"
+                  class="danmu-control-number"
+                  :min="18"
+                  :max="96"
+                />
+              </div>
+              <Slider v-model="danmuConfig.font_size" :min="18" :max="96" :step="2" />
             </div>
-            <Slider v-model="danmuConfig.font_opacity_percent" :min="30" :max="100" :step="5" />
-          </div>
-          <div class="ui-dialog-section">
-            <div class="danmu-control-header">
-              <label for="danmu-density" class="ui-dialog-item-title">{{ $t('settings.addons.danmu.density') }}</label>
-              <InputNumber
-                v-model="danmuConfig.density_percent"
-                input-id="danmu-density"
-                class="danmu-control-number"
-                suffix="%"
-                :min="10"
-                :max="100"
-              />
+            <div class="ui-dialog-section">
+              <div class="danmu-control-header">
+                <label for="danmu-scroll-duration" class="ui-dialog-item-title">{{ $t('settings.addons.danmu.scrollDuration') }}</label>
+                <InputNumber
+                  v-model="danmuConfig.scroll_duration_seconds"
+                  input-id="danmu-scroll-duration"
+                  class="danmu-control-number"
+                  :min="5"
+                  :max="35"
+                />
+              </div>
+              <Slider v-model="danmuConfig.scroll_duration_seconds" :min="5" :max="35" :step="1" />
             </div>
-            <p class="m-none text-caption text-muted">{{ $t('settings.addons.danmu.densityHint') }}</p>
-            <Slider v-model="danmuConfig.density_percent" :min="10" :max="100" :step="10" />
-          </div>
-          <div class="ui-dialog-section">
-            <div class="danmu-control-header">
-              <label class="ui-dialog-item-title">{{ $t('settings.addons.danmu.displayArea') }}</label>
-              <SelectButton
-                v-model="danmuConfig.display_area"
-                :options="displayAreaOptions"
-                option-label="label"
-                option-value="value"
-                :allow-empty="false"
-              />
+            <div class="ui-dialog-section">
+              <div class="danmu-control-header">
+                <label for="danmu-opacity" class="ui-dialog-item-title">{{ $t('settings.addons.danmu.opacity') }}</label>
+                <InputNumber
+                  v-model="danmuConfig.font_opacity_percent"
+                  input-id="danmu-opacity"
+                  class="danmu-control-number"
+                  suffix="%"
+                  :min="30"
+                  :max="100"
+                />
+              </div>
+              <Slider v-model="danmuConfig.font_opacity_percent" :min="30" :max="100" :step="5" />
+            </div>
+            <div class="ui-dialog-section">
+              <div class="danmu-control-header">
+                <label for="danmu-density" class="ui-dialog-item-title">{{ $t('settings.addons.danmu.density') }}</label>
+                <InputNumber
+                  v-model="danmuConfig.density_percent"
+                  input-id="danmu-density"
+                  class="danmu-control-number"
+                  suffix="%"
+                  :min="10"
+                  :max="100"
+                />
+              </div>
+              <p class="m-none text-caption text-muted">{{ $t('settings.addons.danmu.densityHint') }}</p>
+              <Slider v-model="danmuConfig.density_percent" :min="10" :max="100" :step="10" />
+            </div>
+            <div class="ui-dialog-section">
+              <div class="danmu-control-header">
+                <label class="ui-dialog-item-title">{{ $t('settings.addons.danmu.displayArea') }}</label>
+                <SelectButton
+                  v-model="danmuConfig.display_area"
+                  :options="displayAreaOptions"
+                  option-label="label"
+                  option-value="value"
+                  :allow-empty="false"
+                />
+              </div>
             </div>
           </div>
         </div>
@@ -235,6 +232,7 @@ const { t } = useI18n()
 const dialogVisible = ref(false)
 const toggleKey = ref(0)
 const directories = ref([])
+const assSuffixDraft = ref('')
 
 const providerOptions = computed(() => [
   { label: t('settings.addons.danmu.iqiyi'), value: 'iqiyi' },
@@ -258,7 +256,6 @@ function ensureDanmuConfig() {
       backfill_interval_seconds: 21600,
       backfill_recent_days: 30,
       backfill_missing_window_days: 90,
-      output_xml: true,
       output_ass: false,
       ass_suffix: '',
       font_size: 60,
@@ -380,6 +377,7 @@ async function loadDirectories() {
 }
 
 function openDialog() {
+  assSuffixDraft.value = danmuConfig.value.ass_suffix || ''
   dialogVisible.value = true
   loadDirectories()
 }
@@ -410,16 +408,14 @@ async function handleCardToggle(enabled) {
 }
 
 async function saveConfig() {
-  if (!danmuConfig.value.output_xml && !danmuConfig.value.output_ass) {
-    notification.warn(t('settings.addons.danmu.outputRequired'))
-    return
+  if (danmuConfig.value.output_ass) {
+    const assSuffix = (assSuffixDraft.value || '').trim().replace(/^\./, '')
+    if (assSuffix && !/^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/.test(assSuffix)) {
+      notification.warn(t('settings.addons.danmu.assSuffixInvalid'))
+      return
+    }
+    danmuConfig.value.ass_suffix = assSuffix
   }
-  const assSuffix = (danmuConfig.value.ass_suffix || '').trim().replace(/^\./, '')
-  if (assSuffix && !/^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/.test(assSuffix)) {
-    notification.warn(t('settings.addons.danmu.assSuffixInvalid'))
-    return
-  }
-  danmuConfig.value.ass_suffix = assSuffix
   try {
     await persistAddons()
     notification.success(t('settings.addons.danmu.saved'))
