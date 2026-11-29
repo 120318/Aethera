@@ -1,3 +1,4 @@
+import json
 from unittest.mock import AsyncMock, patch
 from types import SimpleNamespace
 
@@ -23,6 +24,58 @@ def _season_page(cards):
 def _legacy_client(payload):
     response = httpx.Response(200, json=payload, request=httpx.Request("POST", "https://example.test/episodes"))
     return SimpleNamespace(post=AsyncMock(return_value=response))
+
+
+@pytest.mark.asyncio
+async def test_qq_requests_only_the_target_numbered_tab_before_playback_fallback():
+    cid = "season-4"
+    context = "cid=season-4&episode_begin=151&episode_end=170"
+    album = _season_page([
+        _card("1", "first"),
+        {"params": {"desk_module_type": "episode_list", "tabs": json.dumps([
+            {"begin": 1, "end": 30, "selected": True, "page_context": "cid=season-4&episode_begin=1"},
+            {"begin": 31, "end": 60, "page_context": "cid=season-4&episode_begin=31"},
+            {"begin": 151, "end": 170, "page_context": "cid=foreign&episode_begin=151"},
+            {"begin": 151, "end": 170, "page_context": context},
+        ])}},
+    ])
+    targeted = {"cards": [
+        _card("169", "short-clip", duration="26"),
+        _card("169", "foreign", cid="other-season"),
+        _card("169", "regular"),
+    ]}
+    provider = QQDanmuProvider()
+    fetch = AsyncMock(side_effect=[album, targeted])
+    with patch.object(provider, "_fetch_vector_page", fetch):
+        match = await provider._resolve_episode_vid_from_vector_page(None, cid, 169, "seed", season_number=4)
+    assert match.candidate.external_id == "regular"
+    assert [call.args for call in fetch.await_args_list] == [(None, cid, None), (None, cid, None)]
+    assert fetch.await_args.kwargs == {"tab_context": context}
+
+
+@pytest.mark.asyncio
+async def test_qq_supplements_album_catalog_only_when_local_episode_is_missing():
+    provider = QQDanmuProvider()
+    first = _card("第1期上：正文", "first")
+    second = _card("第1期下：正文", "second")
+    third = _card("第2期上：正文", "third")
+    album = _season_page([second, third])
+    playback = _season_page([first, second, _card("第2期上：其他季", "foreign", cid="season-3")])
+    fetch = AsyncMock(side_effect=[album, playback])
+    with patch.object(provider, "_fetch_vector_page", fetch):
+        match = await provider._resolve_episode_vid_from_vector_page(None, "season-4", 3, "intro", season_number=4)
+    assert match.candidate.external_id == "third"
+    assert [call.args for call in fetch.await_args_list] == [(None, "season-4", None), (None, "season-4", "intro")]
+
+
+@pytest.mark.asyncio
+async def test_qq_uses_album_catalog_without_fetching_playback_page_on_match():
+    provider = QQDanmuProvider()
+    fetch = AsyncMock(return_value=_season_page([_card("第1期上：正文", "first")]))
+    with patch.object(provider, "_fetch_vector_page", fetch):
+        match = await provider._resolve_episode_vid_from_vector_page(None, "season-4", 1, "intro", season_number=4)
+    assert match.candidate.external_id == "first"
+    fetch.assert_awaited_once_with(None, "season-4", None)
 
 
 @pytest.mark.asyncio

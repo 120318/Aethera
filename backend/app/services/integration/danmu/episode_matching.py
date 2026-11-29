@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import AsyncIterable
 
 from pydantic import BaseModel
 
@@ -18,6 +19,26 @@ class DanmuEpisodeMatcher:
 
     def has_issue_label(self, candidate: DanmuEpisodeCandidate) -> bool:
         return self._issue_episode(candidate) is not None
+
+    async def select_from_catalog(
+        self,
+        candidates: list[DanmuEpisodeCandidate],
+        additional_pages: AsyncIterable[list[DanmuEpisodeCandidate]],
+        episode_number: int,
+        *,
+        absolute_episode_number: int | None = None,
+    ) -> DanmuEpisodeMatch:
+        """Read additional pages lazily within one season, using catalog-wide ordering keys."""
+        accumulated = list(candidates)
+        match = self.select(accumulated, episode_number, absolute_episode_number=absolute_episode_number)
+        if match.candidate:
+            return match
+        async for page in additional_pages:
+            accumulated.extend(page)
+            match = self.select(accumulated, episode_number, absolute_episode_number=absolute_episode_number)
+            if match.candidate:
+                break
+        return match
 
     def select(
         self,

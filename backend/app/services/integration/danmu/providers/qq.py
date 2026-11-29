@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from collections.abc import AsyncIterator
 import re
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, parse_qsl
 from uuid import uuid4
 
 import httpx
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from app.schemas.domain.vendor import Vendor
 from app.schemas.domain.media_types import MediaType
@@ -19,6 +21,16 @@ from app.services.integration.danmu.utils import first_query_value, parse_qq_jso
 class _QQSegment:
     path: str
     start_seconds: float = 0.0
+
+
+class _QQEpisodeTab(BaseModel):
+    begin: int
+    end: int
+    page_context: str
+    selected: bool = False
+
+
+_episode_tabs = TypeAdapter(list[_QQEpisodeTab])
 
 
 class QQDanmuProvider(BaseDanmuProvider):
@@ -182,24 +194,82 @@ class QQDanmuProvider(BaseDanmuProvider):
         absolute_episode_number: int | None = None,
         season_number: int | None = None,
     ) -> DanmuEpisodeMatch:
-        try:
-            page_data = await self._fetch_vector_page(client, cid, fallback_vid)
-            requested_cid = self._season_cid(page_data, season_number)
-            if season_number and season_number > 1 and not requested_cid:
-                return DanmuEpisodeMatch()
-            if requested_cid and requested_cid != cid:
-                page_data = await self._fetch_vector_page(client, requested_cid, None)
-            else:
-                requested_cid = cid
-        except (httpx.HTTPError, ValueError, TypeError):
+        album_page = await self._fetch_catalog_page(client, cid, None)
+        playback_page = None
+        requested_cid = self._season_cid(album_page, season_number)
+        if season_number and season_number > 1 and not requested_cid and fallback_vid:
+            playback_page = await self._fetch_catalog_page(client, cid, fallback_vid)
+            requested_cid = self._season_cid(playback_page, season_number)
+        if season_number and season_number > 1 and not requested_cid:
             return DanmuEpisodeMatch()
 
-        candidates = self._collect_card_params(page_data)
-        return danmu_episode_matcher.select(
-            self._episode_candidates(candidates, requested_cid),
+        requested_cid = requested_cid or cid
+        if requested_cid != cid:
+            album_page = await self._fetch_catalog_page(client, requested_cid, None)
+        candidates = self._episode_candidates(self._collect_card_params(album_page), requested_cid)
+        return await danmu_episode_matcher.select_from_catalog(
+            candidates,
+            self._additional_catalog_pages(
+                client, requested_cid, episode_number, absolute_episode_number, album_page,
+                fallback_vid if requested_cid == cid else None,
+                playback_page if requested_cid == cid else None,
+            ),
             episode_number,
             absolute_episode_number=absolute_episode_number,
         )
+
+    async def _additional_catalog_pages(
+        self,
+        client: httpx.AsyncClient,
+        cid: str,
+        episode_number: int,
+        absolute_episode_number: int | None,
+        album_page,
+        playback_vid: str | None,
+        playback_page,
+    ) -> AsyncIterator[list[DanmuEpisodeCandidate]]:
+        seen_contexts: set[str] = set()
+        for source in (None, playback_vid):
+            if source is None:
+                page = album_page
+            else:
+                page = playback_page if playback_page is not None else await self._fetch_catalog_page(client, cid, source)
+                yield self._episode_candidates(self._collect_card_params(page), cid)
+            for number in (episode_number, absolute_episode_number):
+                if number is None:
+                    continue
+                context = self._numbered_tab_context(page, cid, number)
+                if not context or context in seen_contexts:
+                    continue
+                seen_contexts.add(context)
+                numbered_page = await self._fetch_catalog_page(client, cid, None, tab_context=context)
+                yield self._episode_candidates(self._collect_card_params(numbered_page), cid)
+            if not playback_vid:
+                break
+
+    def _numbered_tab_context(self, page, cid: str, number: int) -> str | None:
+        for card_map in self._collect_card_params(page):
+            if card_map.get("desk_module_type") != "episode_list" or not card_map.get("tabs"):
+                continue
+            try:
+                tabs = _episode_tabs.validate_json(card_map["tabs"])
+            except (ValidationError, TypeError, ValueError):
+                continue
+            for tab in tabs:
+                if tab.selected or not tab.begin <= number <= tab.end:
+                    continue
+                params_map = parse_qs(tab.page_context)
+                if params_map.get("cid") == [cid] and params_map.get("episode_begin") == [str(tab.begin)]:
+                    return tab.page_context
+        return None
+
+    async def _fetch_catalog_page(self, client: httpx.AsyncClient, cid: str, vid: str | None, *, tab_context: str = ""):
+        try:
+            if tab_context:
+                return await self._fetch_vector_page(client, cid, vid, tab_context=tab_context)
+            return await self._fetch_vector_page(client, cid, vid)
+        except (httpx.HTTPError, ValueError, TypeError):
+            return {}
 
     def _episode_candidates(
         self,
@@ -233,6 +303,8 @@ class QQDanmuProvider(BaseDanmuProvider):
         client: httpx.AsyncClient,
         cid: str,
         vid: str | None,
+        *,
+        tab_context: str = "",
     ):
         guid = str(uuid4())
         response = await client.post(
@@ -260,6 +332,7 @@ class QQDanmuProvider(BaseDanmuProvider):
                     "is_pc_new_detail_page": "1",
                     "is_from_web_flyflow": "0",
                     "lid": "",
+                    **dict(parse_qsl(tab_context, keep_blank_values=True)),
                 },
                 "page_bypass_params": {
                     "params": {"caller_id": "3000010", "platform_id": "2"},
