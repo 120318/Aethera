@@ -13,3 +13,4 @@ class Vendor(BaseModel):
     url: Optional[str] = None
     id: Optional[str] = None
     vtype: Optional[str] = None
+    source_season_number: int | None = None

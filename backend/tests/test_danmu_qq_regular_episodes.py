@@ -168,6 +168,53 @@ async def test_qq_later_season_regular_videos_require_verified_season_cid():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("season_title", "season_linked", "expected"), [
+    ("完结季", True, "second"),
+    ("终章", True, "second"),
+    ("完结季", False, None),
+    ("第3季", True, None),
+    ("第三季", True, None),
+])
+async def test_qq_later_season_uses_linked_catalog_only_when_season_labels_agree(
+    season_title, season_linked, expected,
+):
+    provider = QQDanmuProvider()
+    page = _season_page([
+        _card("第1期：预告", "trailer", is_trailer="1"),
+        _card("第1期上：正文", "first"),
+        _card("第1期下：正文", "second"),
+        _card("第1期下：另一季", "other", cid="season-3"),
+    ])
+    page["cards"][0]["params"]["title"] = season_title
+    legacy = {"items": [{"item_params": _card("Show_72", "legacy")["params"]}]} if season_linked else {}
+    with patch.object(provider, "_fetch_vector_page", AsyncMock(return_value=page)):
+        result = await provider._resolve_episode_vid(
+            _legacy_client(legacy), "season-4", 2, "trailer", season_number=4,
+            absolute_episode_number=72, season_linked=season_linked,
+        )
+    assert result == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("catalog_title", "expected"), [
+    ("第1集", "absolute-episode"),
+    ("第2期上：正文", None),
+])
+async def test_qq_linked_catalog_can_fall_back_to_absolute_numbers_unless_issue_order_is_ambiguous(
+    catalog_title, expected,
+):
+    provider = QQDanmuProvider()
+    page = _season_page([_card(catalog_title, "different-episode")])
+    legacy = {"items": [{"item_params": _card("Show_72", "absolute-episode")["params"]}]}
+    with patch.object(provider, "_fetch_vector_page", AsyncMock(return_value=page)):
+        result = await provider._resolve_episode_vid(
+            _legacy_client(legacy), "season-4", 2, "intro", season_number=4,
+            absolute_episode_number=72, season_linked=True,
+        )
+    assert result == expected
+
+
+@pytest.mark.asyncio
 async def test_qq_catalog_with_only_extras_does_not_reuse_an_unverified_intro():
     provider = QQDanmuProvider()
     cards = [_card("先导片上：出发", "intro")]

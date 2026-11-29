@@ -39,9 +39,14 @@ T = TypeVar("T")
 class DoubanMediaContext:
     detail: ProviderMediaDetail | None = None
 
-    @property
-    def vendors(self) -> list[Vendor]:
-        return list(self.detail.vendors) if self.detail else []
+    def vendors_for_season(self, season_number: int | None) -> list[Vendor]:
+        vendors = list(self.detail.vendors or []) if self.detail else []
+        if not season_number:
+            return vendors
+        return [
+            vendor.model_copy(update={"source_season_number": season_number})
+            for vendor in vendors
+        ]
 
     @property
     def rating(self) -> ProviderRating:
@@ -165,7 +170,9 @@ class MediaProviderDetail:
             rating_count=rating.count if effective_douban_id and has_douban_rating else (None if effective_douban_id else details.rating.count),
             rating_source="douban" if effective_douban_id else "tmdb",
             season_number=season_number if mid.media_type == MediaType.tv else None,
-            vendors=dedupe_vendors(list(douban_context.vendors) + list(tmdb_vendors)),
+            vendors=dedupe_vendors(
+                douban_context.vendors_for_season(season_number if effective_douban_id else None) + tmdb_vendors,
+            ),
             douban_id=effective_douban_id,
             douban_overview=douban_context.overview,
             douban_episode_count=douban_context.episodes_count if effective_douban_id else None,
@@ -213,7 +220,9 @@ class MediaProviderDetail:
                 rating_value=douban_context.rating.value if has_douban_rating else None,
                 rating_count=douban_context.rating.count if has_douban_rating else None,
                 rating_source="douban",
-                vendors=douban_context.vendors,
+                vendors=douban_context.vendors_for_season(
+                    existing_mapping.season_number if lookup.media_type == MediaType.tv else None,
+                ),
                 douban_overview=douban_context.overview,
                 douban_episode_count=douban_context.episodes_count,
                 episode_count_override=existing_mapping.episode_count_override if lookup.media_type == MediaType.tv else None,
@@ -274,7 +283,9 @@ class MediaProviderDetail:
             )
             return None
 
-        douban_vendors = dedupe_vendors(detail.vendors or [])
+        douban_vendors = dedupe_vendors(DoubanMediaContext(detail=detail).vendors_for_season(
+            season_number if lookup.media_type == MediaType.tv else None,
+        ))
         merged_vendors = douban_vendors + [
             vendor for vendor in tmdb_vendors
             if vendor.name and vendor.name not in {existing.name for existing in douban_vendors if existing.name}

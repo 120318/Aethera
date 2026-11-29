@@ -610,18 +610,19 @@ class TestDanmuAddonContracts(unittest.TestCase):
 
         provider = QQDanmuProvider()
 
-        result = asyncio.run(
-            provider._resolve_episode_vid(
-                FakeClient(),
-                "cid-1",
-                3,
-                "fallback",
-                absolute_episode_number=29,
-                season_number=2,
+        for season_linked in (False, True):
+            result = asyncio.run(
+                provider._resolve_episode_vid(
+                    FakeClient(),
+                    "cid-1",
+                    3,
+                    "fallback",
+                    absolute_episode_number=29,
+                    season_number=2,
+                    season_linked=season_linked,
+                )
             )
-        )
-
-        self.assertEqual("season-2-episode-3", result)
+            self.assertEqual("season-2-episode-3", result)
 
     def test_qq_episode_vid_uses_vector_page_season_cid(self):
         class FakeResponse:

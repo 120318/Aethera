@@ -9,6 +9,7 @@ from app.schemas.config import BrowseSource, ServicesConfig, TMDBConfig
 from app.schemas.domain.media import EpisodeInfo, MediaFullInfo, MediaSeasonInfo, SeasonDetails
 from app.schemas.domain.media_source import MediaSourceLookup, MediaSourceName
 from app.schemas.domain.media_types import MediaType
+from app.schemas.domain.vendor import Vendor
 from app.schemas.exception import MediaTMDBMappingRequiredException
 from app.schemas.integration.media.provider import ProviderRating, ProviderSearchItem
 from app.schemas.media_id import MediaID
@@ -255,16 +256,26 @@ def test_build_tmdb_media_info_uses_larger_tmdb_count_without_manual_override():
 
 @pytest.mark.asyncio
 async def test_douban_source_detail_returns_tmdb_canonical_media_id(monkeypatch):
+    class PlaybackDoubanClient(FakeDoubanClient):
+        async def get_subject_detail(self, source_id, subject_type):
+            detail = await super().get_subject_detail(source_id, subject_type)
+            detail.vendors = [Vendor(name="Tencent Video", url="https://v.qq.com/x/cover/season-2.html")]
+            return detail
+
     service = MediaProviderService()
-    monkeypatch.setattr(service.clients, "get_douban_client", lambda: FakeDoubanClient())
+    monkeypatch.setattr(service.clients, "get_douban_client", lambda: PlaybackDoubanClient())
     monkeypatch.setattr(service.mapping, "get_tmdb_id", AsyncMock(return_value=100088))
-    monkeypatch.setattr(service.detail, "get_tmdb_detail_bundle", AsyncMock(return_value=(_tmdb_details(100088), [])))
+    tmdb_vendors = [Vendor(name="Other", url="https://example.test/series")]
+    monkeypatch.setattr(service.detail, "get_tmdb_detail_bundle", AsyncMock(return_value=(_tmdb_details(100088), tmdb_vendors)))
 
     media = await service.info_from_source(MediaSourceLookup(source="douban", source_id="douban-tv-2", media_type=MediaType.tv))
 
     assert str(media.media_id) == "tmdb:tv:100088"
     assert media.douban_id == "douban-tv-2"
     assert media.season_number == 2
+    assert {vendor.name: vendor.source_season_number for vendor in media.vendors} == {
+        "Tencent Video": 2, "Other": None,
+    }
     mapping = MediaExternalMappingRepository().find_by_douban_id("douban-tv-2", "tv")
     assert mapping is not None
     assert str(mapping.media_id) == "tmdb:tv:100088"
