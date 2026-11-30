@@ -29,7 +29,7 @@ from app.services.application.workflows.danmu.artifact_commit import danmu_artif
 from app.services.application.workflows.danmu.backfill_policy import is_recently_watchable
 from app.services.application.workflows.danmu.event_summary import emit_generation_summary
 from app.services.application.workflows.danmu.source_resolver import danmu_source_resolver
-from app.services.application.workflows.danmu.sidecar_outputs import expected_sidecar_paths
+from app.services.application.workflows.danmu.sidecar_outputs import danmu_output_conflicts, expected_sidecar_paths
 from app.services.domain.library.file_version import library_file_version
 from app.services.application.workflows.scoped_seasons import (
     event_season_number,
@@ -464,25 +464,24 @@ class DanmuApplicationService:
         *,
         artifacts: list[LibraryFileArtifact] | None = None,
     ) -> bool:
-        expected_paths = expected_sidecar_paths(video_path, config)
-        if not expected_paths or all(path.exists() for path in expected_paths):
+        xml_path, *ass_paths = expected_sidecar_paths(video_path, config)
+        if danmu_output_conflicts(xml_path):
             return False
-        if self._has_skipped_artifacts_for_expected_paths(video_path, config, artifacts or []):
+        expected_paths = [xml_path, *(path for path in ass_paths if not danmu_output_conflicts(path))]
+        if all(path.exists() for path in expected_paths):
+            return False
+        if self._has_skipped_artifacts_for_expected_paths(expected_paths, artifacts or []):
             return False
         return is_recently_watchable(media, library_file, config.backfill_recent_days)
 
     def _has_skipped_artifacts_for_expected_paths(
         self,
-        video_path: Path,
-        config: DanmuAddonConfig,
+        expected_paths: list[Path],
         artifacts: list[LibraryFileArtifact],
     ) -> bool:
-        expected_paths = {str(path) for path in expected_sidecar_paths(video_path, config)}
-        if not expected_paths:
-            return False
         artifacts_by_path = {artifact.expected_path: artifact for artifact in artifacts}
         return all(
-            (artifact := artifacts_by_path.get(path)) is not None
+            (artifact := artifacts_by_path.get(str(path))) is not None
             and artifact.status == LibraryFileArtifactStatus.skipped
             for path in expected_paths
         )

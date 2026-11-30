@@ -16,6 +16,7 @@ from app.services.config.settings_service import settings_service
 from app.services.domain.library.service import library_service
 from app.services.domain.resource.tags import resolve_display_tags
 from app.utils.library_paths import build_library_file_path, normalize_path_separators
+from app.utils.media_sidecars import danmu_sidecar_path, is_danmu_sidecar_path
 
 
 class LibraryArtifactSummary(BaseModel):
@@ -105,7 +106,7 @@ class LibraryResourceDetailService:
         return any(path.exists() for path in self._nfo_sidecar_candidates(file_paths))
 
     def _has_danmu_sidecar(self, file_paths: list[Path]) -> bool:
-        return any(path.exists() for path in self._danmu_sidecar_candidates(file_paths))
+        return any(path.is_file() and is_danmu_sidecar_path(path) for path in self._danmu_sidecar_candidates(file_paths))
 
     def _nfo_sidecar_candidates(self, file_paths: list[Path]) -> set[Path]:
         candidates: set[Path] = set()
@@ -130,8 +131,12 @@ class LibraryResourceDetailService:
         for path in file_paths:
             if not path.suffix:
                 continue
-            candidates.add(path.with_name(f"{path.stem}.danmu.xml"))
-            candidates.add(path.with_name(f"{path.stem}.danmu.ass"))
+            candidates.update({
+                danmu_sidecar_path(path, "xml"),
+                danmu_sidecar_path(path, "ass"),
+                path.with_suffix(".danmu.xml"),
+                path.with_suffix(".danmu.ass"),
+            })
         return candidates
 
     def _package_paths(self, package: LibraryPackageSummary) -> list[Path]:

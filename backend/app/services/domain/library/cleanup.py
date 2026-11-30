@@ -8,6 +8,7 @@ from app.schemas.domain.library import LibraryFile, LibraryFileArtifact
 from app.services.domain.directory import directory_service
 from app.services.domain.library.artifact_paths import video_sidecar_suffix
 from app.utils.library_paths import build_library_file_path, file_name_looks_like_media_file
+from app.utils.media_sidecars import is_danmu_sidecar_path
 
 logger = logging.getLogger("app.services.library.cleanup")
 
@@ -72,9 +73,11 @@ class LibraryCleanup:
         if not media_file or not media_file.name:
             return
         preserved_paths = preserved_paths or set()
-        for suffix in LIBRARY_SIDECAR_EXTENSIONS:
+        for suffix in LIBRARY_SIDECAR_EXTENSIONS | {".ass", ".xml"}:
             sidecar = media_file.with_suffix(suffix)
             if sidecar == media_file or sidecar in preserved_paths:
+                continue
+            if suffix in {".ass", ".xml"} and not is_danmu_sidecar_path(sidecar):
                 continue
             try:
                 if sidecar.exists() and sidecar.is_file():

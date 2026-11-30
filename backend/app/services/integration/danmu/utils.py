@@ -6,7 +6,7 @@ import zlib
 from urllib.parse import parse_qs, unquote, urlparse
 from xml.etree import ElementTree
 
-from app.services.integration.danmu.models import DanmuComment
+from app.services.integration.danmu.models import DanmuColorStyle, DanmuComment
 
 
 def vendor_text(value: str | None) -> str:
@@ -31,6 +31,18 @@ def first_query_value(query: dict[str, list[str]], key: str) -> str | None:
     return values[0] if values else None
 
 
+def parse_hex_color(value: str | None) -> str | None:
+    color = (value or "").strip().removeprefix("#")
+    return color.lower() if re.fullmatch(r"[0-9a-fA-F]{6}", color) else None
+
+
+def parse_decimal_color(value: str | None) -> str | None:
+    if not value or not re.fullmatch(r"[0-9]{1,8}", value):
+        return None
+    color = int(value)
+    return f"{color:06x}" if 0 <= color <= 0xFFFFFF else None
+
+
 def parse_bilibili_xml(payload: bytes) -> list[DanmuComment]:
     root = ElementTree.fromstring(payload)
     comments: list[DanmuComment] = []
@@ -44,7 +56,8 @@ def parse_bilibili_xml(payload: bytes) -> list[DanmuComment]:
             time_seconds = float(attrs[0])
         except (IndexError, TypeError, ValueError):
             time_seconds = 0.0
-        comments.append(DanmuComment(time_seconds=time_seconds, text=text))
+        color = parse_decimal_color(attrs[3]) if len(attrs) > 3 else None
+        comments.append(DanmuComment(time_seconds=time_seconds, text=text, color=color or "ffffff"))
     return comments
 
 
@@ -63,7 +76,8 @@ def parse_iqiyi_xml(payload: bytes) -> list[DanmuComment]:
             time_seconds = float(node.findtext("showTime") or 0)
         except (TypeError, ValueError):
             time_seconds = 0.0
-        comments.append(DanmuComment(time_seconds=time_seconds, text=text))
+        color = parse_hex_color(node.findtext("color"))
+        comments.append(DanmuComment(time_seconds=time_seconds, text=text, color=color or "ffffff"))
     return comments
 
 
@@ -81,7 +95,10 @@ def parse_qq_json(payload: bytes, *, offset_seconds: float = 0.0) -> list[DanmuC
             time_seconds = float(item_mapping.get("time_offset") or 0) / 1000 + offset_seconds
         except (TypeError, ValueError):
             time_seconds = 0.0
-        comments.append(DanmuComment(time_seconds=time_seconds, text=text))
+        style = DanmuColorStyle.from_payload(item_mapping.get("content_style"))
+        gradient_color = parse_hex_color(style.gradient_colors[0]) if style.gradient_colors else None
+        color = gradient_color or parse_hex_color(style.color)
+        comments.append(DanmuComment(time_seconds=time_seconds, text=text, color=color or "ffffff"))
     return comments
 
 

@@ -437,14 +437,22 @@ class DanmuAddonConfig(BaseModel):
     backfill_interval_seconds: int = 21600
     backfill_recent_days: int = 30
     backfill_missing_window_days: int = 90
-    output_xml: bool = True
-    output_ass: bool = True
+    output_ass: bool = False
+    ass_suffix: str = ""
     font_size: int = 60
     font_opacity_percent: int = 80
     scroll_duration_seconds: int = 20
     density_percent: int = 20
     display_area: Literal["top", "full"] = "top"
     duration_tolerance_seconds: int = 120
+
+    @field_validator("ass_suffix")
+    @classmethod
+    def validate_ass_suffix(cls, value: str) -> str:
+        suffix = value.strip().removeprefix(".")
+        if suffix and not re.fullmatch(r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*", suffix):
+            raise ValueError("ASS suffix must contain only letters, digits, dots, hyphens or underscores")
+        return suffix
 
     @field_validator("font_size", mode="before")
     @classmethod

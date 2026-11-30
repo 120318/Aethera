@@ -11,8 +11,14 @@ from app.schemas.domain.vendor import Vendor
 from app.schemas.domain.media_types import MediaType
 from app.services.integration.danmu.base import BaseDanmuProvider
 from app.services.integration.danmu.episode_matching import danmu_episode_matcher
-from app.services.integration.danmu.models import DanmuComment, DanmuEpisodeCandidate, DanmuFetchInput, DanmuFetchResult
-from app.services.integration.danmu.utils import extract_youku_show_id, extract_youku_video_id, vendor_text
+from app.services.integration.danmu.models import DanmuColorStyle, DanmuComment, DanmuEpisodeCandidate, DanmuFetchInput, DanmuFetchResult
+from app.services.integration.danmu.utils import (
+    extract_youku_show_id,
+    extract_youku_video_id,
+    parse_decimal_color,
+    parse_hex_color,
+    vendor_text,
+)
 
 
 class YoukuDanmuProvider(BaseDanmuProvider):
@@ -204,7 +210,9 @@ class YoukuDanmuProvider(BaseDanmuProvider):
                 time_seconds = float(item_mapping.get("playat") or item_mapping.get("time") or 0) / 1000
             except (TypeError, ValueError):
                 time_seconds = 0.0
-            comments.append(DanmuComment(time_seconds=time_seconds, text=text))
+            style = DanmuColorStyle.from_payload(item_mapping.get("propertis"))
+            color = parse_decimal_color(style.color) or parse_hex_color(style.color)
+            comments.append(DanmuComment(time_seconds=time_seconds, text=text, color=color or "ffffff"))
         return comments
 
     def _comments_duration_seconds(self, comments: list[DanmuComment]) -> float | None:

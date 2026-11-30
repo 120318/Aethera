@@ -145,11 +145,12 @@ async def test_package_detail_aggregates_package_artifact_summary(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_file_detail_detects_existing_sidecars_without_artifact_rows(tmp_path, monkeypatch):
+@pytest.mark.parametrize("suffix", [".xml", ".danmu.xml"])
+async def test_file_detail_detects_existing_sidecars_without_artifact_rows(tmp_path, monkeypatch, suffix):
     video = tmp_path / "Show.S01E01.mkv"
     video.write_text("video")
     video.with_suffix(".nfo").write_text("nfo")
-    video.with_name("Show.S01E01.danmu.xml").write_text("danmu")
+    video.with_suffix(suffix).write_text('<i><d p="1,1,25,16777215">danmu</d></i>')
     file = _library_file_at("file-1", str(tmp_path), video.name)
 
     async def find_file_by_id(_file_id):
