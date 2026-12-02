@@ -153,12 +153,13 @@ class TestDanmuAddonContracts(unittest.TestCase):
     def test_iqiyi_parser_keeps_comments_with_invalid_character_references(self):
         payload = (
             b"<root><bulletInfo><content>before&#0;&#xD800;&#x1F600;after</content></bulletInfo>"
-            b"<bulletInfo><content>literal &amp;#0;</content></bulletInfo></root>"
+            b"<bulletInfo><content>literal &amp;#0;</content></bulletInfo>"
+            b"<bulletInfo><content><![CDATA[verbatim &#0;]]></content></bulletInfo></root>"
         )
 
         comments = parse_iqiyi_xml(payload)
 
-        self.assertEqual(["before😀after", "literal &#0;"], [comment.text for comment in comments])
+        self.assertEqual(["before😀after", "literal &#0;", "verbatim &#0;"], [comment.text for comment in comments])
 
     def test_iqiyi_fetch_uses_episode_duration_when_comments_end_early(self):
         provider = IqiyiDanmuProvider()

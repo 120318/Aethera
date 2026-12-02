@@ -9,6 +9,12 @@ from xml.etree import ElementTree
 from app.services.integration.danmu.models import DanmuColorStyle, DanmuComment
 
 
+_XML_NUMERIC_REFERENCES = re.compile(
+    rb"<!\[CDATA\[.*?\]\]>|<!--.*?-->|<\?.*?\?>|&#(x[0-9A-Fa-f]+|[0-9]+);",
+    re.DOTALL,
+)
+
+
 def vendor_text(value: str | None) -> str:
     return (value or "").strip().lower()
 
@@ -70,7 +76,7 @@ def parse_iqiyi_xml(payload: bytes) -> list[DanmuComment]:
         root = ElementTree.fromstring(xml_payload)
     except ElementTree.ParseError:
         # The upstream feed can contain numeric references forbidden by XML 1.0.
-        cleaned = re.sub(rb"&#(x[0-9A-Fa-f]+|[0-9]+);", _valid_xml_character_reference, xml_payload)
+        cleaned = _XML_NUMERIC_REFERENCES.sub(_valid_xml_character_reference, xml_payload)
         if cleaned == xml_payload:
             raise
         root = ElementTree.fromstring(cleaned)
@@ -90,6 +96,8 @@ def parse_iqiyi_xml(payload: bytes) -> list[DanmuComment]:
 
 def _valid_xml_character_reference(match: re.Match[bytes]) -> bytes:
     reference = match[1]
+    if reference is None:
+        return match[0]
     hexadecimal = reference.startswith(b"x")
     digits = reference[1:] if hexadecimal else reference
     digits = digits.lstrip(b"0") or b"0"
