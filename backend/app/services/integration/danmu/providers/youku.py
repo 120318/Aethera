@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import math
 import time
 
 import httpx
@@ -52,21 +53,20 @@ class YoukuDanmuProvider(BaseDanmuProvider):
                     provider=self.provider_id,
                     comments=comments,
                     source_id=video_id,
-                    source_duration_seconds=self._comments_duration_seconds(comments),
                 )
         async with httpx.AsyncClient(timeout=15.0) as client:
             resolved_show_id = show_id or await self._resolve_show_id(client, video_id or "")
             if not resolved_show_id:
                 return None
-            target_video_id = await self._resolve_episode_video_id(client, resolved_show_id, request)
-            if not target_video_id:
+            episode = await self._resolve_episode(client, resolved_show_id, request)
+            if episode is None:
                 return None
-            comments = await self._fetch_danmu(client, target_video_id)
+            comments = await self._fetch_danmu(client, episode.external_id)
             return DanmuFetchResult(
                 provider=self.provider_id,
                 comments=comments,
-                source_id=target_video_id,
-                source_duration_seconds=self._comments_duration_seconds(comments),
+                source_id=episode.external_id,
+                source_duration_seconds=episode.duration_seconds,
             )
 
     async def _resolve_show_id(self, client: httpx.AsyncClient, video_id: str) -> str | None:
@@ -79,12 +79,12 @@ class YoukuDanmuProvider(BaseDanmuProvider):
         show_mapping: dict = response_mapping.get("show", {})
         return str(show_mapping.get("id") or response_mapping.get("show_id") or "")
 
-    async def _resolve_episode_video_id(
+    async def _resolve_episode(
         self,
         client: httpx.AsyncClient,
         show_id: str,
         request: DanmuFetchInput,
-    ) -> str | None:
+    ) -> DanmuEpisodeCandidate | None:
         response = await client.get(
             "https://openapi.youku.com/v2/shows/videos.json",
             params={
@@ -100,7 +100,7 @@ class YoukuDanmuProvider(BaseDanmuProvider):
         response_mapping: dict = response.json()
         videos = response_mapping.get("videos") or []
         match = danmu_episode_matcher.select(self._episode_candidates(videos), int(request.episode_number or 0))
-        return match.candidate.external_id if match.candidate else None
+        return match.candidate
 
     def _episode_candidates(self, videos: list) -> list[DanmuEpisodeCandidate]:
         candidates: list[DanmuEpisodeCandidate] = []
@@ -114,6 +114,7 @@ class YoukuDanmuProvider(BaseDanmuProvider):
                 external_id=str(video_map.get("id") or video_map.get("video_id") or ""),
                 titles=[str(video_map.get(key) or "") for key in ("title", "subtitle")],
                 sequence_index=int(order) if use_numbered_order else index + 1,
+                duration_seconds=self._parse_duration_seconds(str(video_map.get("duration"))),
             ))
         return candidates
 
@@ -215,5 +216,10 @@ class YoukuDanmuProvider(BaseDanmuProvider):
             comments.append(DanmuComment(time_seconds=time_seconds, text=text, color=color or "ffffff"))
         return comments
 
-    def _comments_duration_seconds(self, comments: list[DanmuComment]) -> float | None:
-        return max((float(comment.time_seconds) for comment in comments), default=0.0) or None
+    @staticmethod
+    def _parse_duration_seconds(value: str) -> float | None:
+        try:
+            duration = float(value)
+        except ValueError:
+            return None
+        return duration if math.isfinite(duration) and duration > 0 else None
