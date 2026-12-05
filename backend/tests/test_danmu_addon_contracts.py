@@ -150,6 +150,47 @@ class TestDanmuAddonContracts(unittest.TestCase):
         self.assertEqual(["000000", "ffffff"], [comment.color for comment in bilibili])
         self.assertEqual("20fff3", iqiyi[0].color)
 
+    def test_iqiyi_parser_keeps_comments_with_invalid_character_references(self):
+        payload = (
+            b"<root><bulletInfo><content>before&#0;&#xD800;&#x1F600;after</content></bulletInfo>"
+            b"<bulletInfo><content>literal &amp;#0;</content></bulletInfo>"
+            b"<bulletInfo><content><![CDATA[verbatim &#0;]]></content></bulletInfo></root>"
+        )
+
+        comments = parse_iqiyi_xml(payload)
+
+        self.assertEqual(["before😀after", "literal &#0;", "verbatim &#0;"], [comment.text for comment in comments])
+
+    def test_iqiyi_fetch_uses_episode_duration_when_comments_end_early(self):
+        provider = IqiyiDanmuProvider()
+        vendor = Vendor(id="iqiyi", name="iQIYI", url="https://www.iqiyi.com/v_1lr0jb5ixi8.html")
+        request = DanmuFetchInput(media_type=MediaType.tv, episode_number=2)
+        base_response = SimpleNamespace(
+            raise_for_status=lambda: None,
+            json=lambda: {"data": {"albumId": "123", "videoCount": 2}},
+        )
+        catalog_response = SimpleNamespace(
+            raise_for_status=lambda: None,
+            json=lambda: {"data": {"epsodelist": [
+                {"order": 1, "tvId": "101", "name": "第1集", "duration": "42:00"},
+                {"order": 2, "tvId": "102", "name": "第2集", "duration": "47:13"},
+            ]}},
+        )
+        with (
+            patch("app.services.integration.danmu.providers.iqiyi.httpx.AsyncClient") as client,
+            patch.object(provider, "_fetch_segments", new=AsyncMock(return_value=[
+                DanmuComment(time_seconds=2400.0, text="comment"),
+            ])),
+        ):
+            client.return_value.__aenter__.return_value.get = AsyncMock(
+                side_effect=[base_response, catalog_response],
+            )
+            result = asyncio.run(provider.fetch(vendor, request))
+
+        self.assertIsNotNone(result)
+        self.assertEqual("102", result.source_id)
+        self.assertEqual(2833, result.source_duration_seconds)
+
     def test_xml_keeps_comments_ass_layout_drops(self):
         comments = [DanmuComment(time_seconds=0, text=f"hello {index}") for index in range(20)]
 

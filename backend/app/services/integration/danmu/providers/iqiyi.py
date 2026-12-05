@@ -66,7 +66,7 @@ class IqiyiDanmuProvider(BaseDanmuProvider):
                 provider=self.provider_id,
                 comments=comments,
                 source_id=target_tv_id,
-                source_duration_seconds=self._comments_duration_seconds(comments),
+                source_duration_seconds=target.duration_seconds or self._comments_duration_seconds(comments),
             )
 
     def _episode_candidates(self, items: list) -> list[DanmuEpisodeCandidate]:
@@ -81,8 +81,17 @@ class IqiyiDanmuProvider(BaseDanmuProvider):
                 external_id=str(item_map.get("tvId") or ""),
                 titles=[str(item_map.get(key) or "") for key in ("name", "subtitle", "shortTitle", "orderName")],
                 sequence_index=int(order) if use_numbered_order else index + 1,
+                duration_seconds=self._catalog_duration_seconds(str(item_map.get("duration") or "")),
             ))
         return candidates
+
+    @staticmethod
+    def _catalog_duration_seconds(duration: str) -> int | None:
+        match = re.fullmatch(r"(?:([0-9]{1,3}):)?([0-5]?[0-9]):([0-5][0-9])", duration.strip())
+        if not match:
+            return None
+        hours, minutes, seconds = (int(part or 0) for part in match.groups())
+        return (hours * 3600 + minutes * 60 + seconds) or None
 
     def _extract_page_id(self, url: str) -> str | None:
         match = re.search(r"/[vwp]_([^/?#]+)\.html", url)

@@ -9,6 +9,12 @@ from xml.etree import ElementTree
 from app.services.integration.danmu.models import DanmuColorStyle, DanmuComment
 
 
+_XML_NUMERIC_REFERENCES = re.compile(
+    rb"<!\[CDATA\[.*?\]\]>|<!--.*?-->|<\?.*?\?>|&#(x[0-9A-Fa-f]+|[0-9]+);",
+    re.DOTALL,
+)
+
+
 def vendor_text(value: str | None) -> str:
     return (value or "").strip().lower()
 
@@ -66,7 +72,14 @@ def parse_iqiyi_xml(payload: bytes) -> list[DanmuComment]:
         xml_payload = zlib.decompress(payload)
     except zlib.error:
         xml_payload = payload
-    root = ElementTree.fromstring(xml_payload)
+    try:
+        root = ElementTree.fromstring(xml_payload)
+    except ElementTree.ParseError:
+        # The upstream feed can contain numeric references forbidden by XML 1.0.
+        cleaned = _XML_NUMERIC_REFERENCES.sub(_valid_xml_character_reference, xml_payload)
+        if cleaned == xml_payload:
+            raise
+        root = ElementTree.fromstring(cleaned)
     comments: list[DanmuComment] = []
     for node in root.findall(".//bulletInfo"):
         text = (node.findtext("content") or "").strip()
@@ -79,6 +92,21 @@ def parse_iqiyi_xml(payload: bytes) -> list[DanmuComment]:
         color = parse_hex_color(node.findtext("color"))
         comments.append(DanmuComment(time_seconds=time_seconds, text=text, color=color or "ffffff"))
     return comments
+
+
+def _valid_xml_character_reference(match: re.Match[bytes]) -> bytes:
+    reference = match[1]
+    if reference is None:
+        return match[0]
+    hexadecimal = reference.startswith(b"x")
+    digits = reference[1:] if hexadecimal else reference
+    digits = digits.lstrip(b"0") or b"0"
+    if len(digits) > (6 if hexadecimal else 7):
+        return b""
+    codepoint = int(digits, 16 if hexadecimal else 10)
+    if codepoint in (9, 10, 13) or 32 <= codepoint <= 0xD7FF or 0xE000 <= codepoint <= 0xFFFD or 0x10000 <= codepoint <= 0x10FFFF:
+        return match[0]
+    return b""
 
 
 def parse_qq_json(payload: bytes, *, offset_seconds: float = 0.0) -> list[DanmuComment]:
