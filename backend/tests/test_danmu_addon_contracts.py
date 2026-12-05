@@ -30,7 +30,7 @@ from app.services.application.workflows.danmu.service import DanmuApplicationSer
 from app.services.application.workflows.danmu.duration_guard import danmu_duration_guard
 from app.services.application.workflows.danmu.formatters import build_ass, build_xml
 from app.services.application.workflows.danmu.sidecar_outputs import expected_sidecar_paths, remove_outputs, sidecar_path, write_outputs
-from app.services.integration.danmu.models import DanmuComment, DanmuFetchInput, DanmuFetchResult
+from app.services.integration.danmu.models import DanmuComment, DanmuEpisodeCandidate, DanmuFetchInput, DanmuFetchResult
 from app.services.integration.danmu.episode_matching import danmu_episode_matcher
 from app.services.integration.danmu.providers.bilibili import BilibiliDanmuProvider
 from app.services.integration.danmu.providers.iqiyi import IqiyiDanmuProvider
@@ -958,14 +958,16 @@ class TestDanmuAddonContracts(unittest.TestCase):
 
         self.assertIsNotNone(result)
         self.assertEqual("XNDQ1", result.source_id)
+        self.assertIsNone(result.source_duration_seconds)
 
     def test_youku_tv_can_fetch_from_show_id_entry(self):
         provider = YoukuDanmuProvider()
         request = DanmuFetchInput(media_type=MediaType.tv, episode_number=2, episode_count=37)
+        episode = DanmuEpisodeCandidate(external_id="episode-video-2", duration_seconds=1312.24)
 
         with (
             patch.object(provider, "_resolve_show_id", new=AsyncMock()) as resolve_show_mock,
-            patch.object(provider, "_resolve_episode_video_id", new=AsyncMock(return_value="episode-video-2")) as resolve_episode_mock,
+            patch.object(provider, "_resolve_episode", new=AsyncMock(return_value=episode)) as resolve_episode_mock,
             patch.object(provider, "_fetch_danmu", new=AsyncMock(return_value=[DanmuComment(time_seconds=1, text="hello")])),
         ):
             result = asyncio.run(
@@ -977,6 +979,7 @@ class TestDanmuAddonContracts(unittest.TestCase):
 
         self.assertIsNotNone(result)
         self.assertEqual("episode-video-2", result.source_id)
+        self.assertEqual(1312.24, result.source_duration_seconds)
         resolve_show_mock.assert_not_awaited()
         self.assertEqual("show-1", resolve_episode_mock.await_args.args[1])
 
@@ -986,7 +989,7 @@ class TestDanmuAddonContracts(unittest.TestCase):
                 return None
 
             def json(self):
-                return {"videos": [{"id": "episode-video-1"}, {"id": "episode-video-2"}]}
+                return {"videos": [{"id": "episode-video-1", "duration": "1301.24"}, {"id": "episode-video-2", "duration": "1312.24"}]}
 
         class FakeClient:
             async def get(self, *args, **kwargs):
@@ -995,9 +998,11 @@ class TestDanmuAddonContracts(unittest.TestCase):
         provider = YoukuDanmuProvider()
         request = DanmuFetchInput(media_type=MediaType.tv, episode_number=2, episode_count=37)
 
-        result = asyncio.run(provider._resolve_episode_video_id(FakeClient(), "show-1", request))
+        result = asyncio.run(provider._resolve_episode(FakeClient(), "show-1", request))
 
-        self.assertEqual("episode-video-2", result)
+        self.assertIsNotNone(result)
+        self.assertEqual("episode-video-2", result.external_id)
+        self.assertEqual(1312.24, result.duration_seconds)
 
     def test_youku_tv_still_requires_episode_number(self):
         provider = YoukuDanmuProvider()
