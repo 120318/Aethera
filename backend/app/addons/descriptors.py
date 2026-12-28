@@ -261,7 +261,7 @@ def register_addons(registry: AddonRegistry) -> None:
             ],
             providers=[
                 AddonProviderSpec(capability="danmu", id=provider_id)
-                for provider_id in ["iqiyi", "bilibili", "youku", "qq"]
+                for provider_id in ["iqiyi", "bilibili", "youku", "qq", "mgtv"]
             ],
             settings_sections=[AddonSettingsSectionSpec(id="danmu")],
         )

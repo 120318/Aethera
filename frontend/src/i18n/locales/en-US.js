@@ -2494,6 +2494,7 @@ export default {
         bilibili: 'Bilibili',
         youku: 'Youku',
         qq: 'Tencent Video',
+        mgtv: 'Mango TV',
         previewLine: 'This is a danmu preview',
         densityPreview: 'Danmu density preview',
         enabled: 'Danmu enabled',

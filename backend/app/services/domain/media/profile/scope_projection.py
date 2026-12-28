@@ -13,7 +13,7 @@ from app.services.domain.media.schedule.platforms import SchedulePlatformService
 
 
 _platform_service = SchedulePlatformService()
-_danmu_capable_platform_keys = {"tencent", "qq", "iqiyi", "youku", "bilibili"}
+_danmu_capable_platform_keys = {"tencent", "qq", "iqiyi", "youku", "bilibili", "mgtv"}
 
 
 def _platform_key(*values: str | None) -> str | None:

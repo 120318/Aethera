@@ -1,9 +1,13 @@
 from app.schemas.config import DanmuAddonConfig
 from app.schemas.domain.media import MediaFullInfo
+from app.schemas.domain.vendor import Vendor
 from app.schemas.media_id import MediaID
 from app.services.application.workflows.scoped_seasons import positive_season_number
 from app.services.domain.media import media_service
 from app.services.integration.danmu.service import danmu_provider_service
+from app.services.platform.cache_service import cache_service
+
+_FALLBACK_VENDOR_CACHE_TTL_SECONDS = 21600
 
 
 class DanmuSourceResolver:
@@ -21,7 +25,52 @@ class DanmuSourceResolver:
         if media_id.media_type.value == "tv" and resolved_season is None:
             return None
 
-        return await media_service.info(media_id, season_number=resolved_season)
+        media = await media_service.info(media_id, season_number=resolved_season)
+        if not media or self.has_fetchable_vendor(media, config):
+            return media
+
+        fallback_vendors = await self._resolve_cached_fallback_vendors(
+            media,
+            season_number=resolved_season,
+            config=config,
+        )
+        if not fallback_vendors:
+            return media
+        return media.model_copy(update={"vendors": [*media.vendors, *fallback_vendors]})
+
+    async def _resolve_cached_fallback_vendors(
+        self,
+        media: MediaFullInfo,
+        *,
+        season_number: int | None,
+        config: DanmuAddonConfig,
+    ) -> list[Vendor]:
+        schedule_platforms = media.schedule.platforms if media.schedule else None
+        if "mgtv" not in set(config.providers) or not danmu_provider_service.has_mgtv_platform_hint(
+            media.vendors,
+            schedule_platforms,
+        ):
+            return []
+        cache_key = f"mgtv:{media.media_id}:{season_number or 0}"
+        cached = await cache_service.read("danmu", "fallback_vendors", cache_key)
+        if type(cached) is list:
+            return [Vendor.model_validate(item) for item in cached if type(item) is dict]
+
+        resolved = await danmu_provider_service.resolve_fallback_vendors(
+            title=media.title,
+            year=media.year,
+            media_type=media.media_type,
+            season_number=season_number,
+            enabled_provider_ids=config.providers,
+        )
+        await cache_service.set(
+            "danmu",
+            "fallback_vendors",
+            cache_key,
+            [vendor.model_dump(mode="json") for vendor in resolved],
+            _FALLBACK_VENDOR_CACHE_TTL_SECONDS,
+        )
+        return resolved
 
 
 danmu_source_resolver = DanmuSourceResolver()

@@ -130,6 +130,53 @@ def parse_qq_json(payload: bytes, *, offset_seconds: float = 0.0) -> list[DanmuC
     return comments
 
 
+def parse_mgtv_json(payload: bytes) -> tuple[list[DanmuComment], int | None]:
+    data_mapping: dict = json.loads(payload.decode("utf-8"))
+    inner_value = data_mapping.get("data")
+    if type(inner_value) is not dict:
+        return [], None
+    inner_mapping: dict = inner_value
+    comments: list[DanmuComment] = []
+    for item in inner_mapping.get("items") or []:
+        if type(item) is not dict:
+            continue
+        item_mapping: dict = item
+        text = str(item_mapping.get("content") or "").strip()
+        if not text:
+            continue
+        try:
+            time_seconds = float(item_mapping.get("time") or 0) / 1000.0
+        except (TypeError, ValueError):
+            time_seconds = 0.0
+        color = _parse_mgtv_color(item_mapping.get("v2_color"), item_mapping.get("color"))
+        pos = item_mapping.get("v2_position")
+        mode = "top" if pos == 1 else "bottom" if pos == 2 else "scroll"
+        comments.append(DanmuComment(time_seconds=time_seconds, text=text, mode=mode, color=color or "ffffff"))
+    next_raw = inner_mapping.get("next")
+    try:
+        next_ms = int(next_raw) if next_raw is not None else None
+    except (TypeError, ValueError):
+        next_ms = None
+    return comments, next_ms
+
+
+def _parse_mgtv_color(v2_color_value, fallback_color) -> str | None:
+    if type(v2_color_value) is dict:
+        v2_color_mapping: dict = v2_color_value
+        left_value = v2_color_mapping.get("color_left")
+        if type(left_value) is dict:
+            left_mapping: dict = left_value
+            try:
+                r = int(left_mapping["r"])
+                g = int(left_mapping["g"])
+                b = int(left_mapping["b"])
+                if 0 <= r <= 255 and 0 <= g <= 255 and 0 <= b <= 255:
+                    return f"{r:02x}{g:02x}{b:02x}"
+            except (KeyError, TypeError, ValueError):
+                pass
+    return parse_hex_color(str(fallback_color or ""))
+
+
 def extract_youku_video_id(url: str) -> str | None:
     match = re.search(r"/v_show/id_([^./?#]+)", url or "")
     return match.group(1) if match else None

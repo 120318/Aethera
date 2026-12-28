@@ -51,7 +51,7 @@ class TestDanmuAddonContracts(unittest.TestCase):
         config = AddonsConfig()
 
         self.assertFalse(config.danmu.enabled)
-        self.assertEqual(["iqiyi", "bilibili", "youku", "qq"], config.danmu.providers)
+        self.assertEqual(["iqiyi", "bilibili", "youku", "qq", "mgtv"], config.danmu.providers)
         self.assertFalse(config.danmu.output_ass)
         self.assertEqual("", config.danmu.ass_suffix)
         self.assertEqual(60, config.danmu.font_size)
