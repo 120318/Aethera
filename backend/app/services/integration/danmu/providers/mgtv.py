@@ -174,8 +174,13 @@ class MgtvDanmuProvider(BaseDanmuProvider):
                     return None
                 target_vid = fallback_vid
                 source_duration: float | None = None
-                if not target_vid:
-                    first_page, _ = await self._fetch_episode_page(client, cid, 1)
+                first_page, _ = await self._fetch_episode_page(client, cid, 1)
+                if target_vid:
+                    for item in first_page:
+                        if item.external_id == target_vid and item.duration_seconds:
+                            source_duration = item.duration_seconds
+                            break
+                else:
                     regular = [item for item in first_page if not item.excluded and item.external_id]
                     if not regular:
                         return None
@@ -191,7 +196,7 @@ class MgtvDanmuProvider(BaseDanmuProvider):
                     provider=self.provider_id,
                     comments=comments,
                     source_id=target_vid,
-                    source_duration_seconds=source_duration or self._comments_duration_seconds(comments),
+                    source_duration_seconds=source_duration,
                 )
 
             accumulated, total_pages = await self._fetch_episode_page(client, cid, 1)
@@ -224,7 +229,7 @@ class MgtvDanmuProvider(BaseDanmuProvider):
                 provider=self.provider_id,
                 comments=comments,
                 source_id=target.external_id,
-                source_duration_seconds=target.duration_seconds or self._comments_duration_seconds(comments),
+                source_duration_seconds=target.duration_seconds,
             )
 
     def _extract_ids(self, vendor: Vendor) -> tuple[str | None, str | None]:
@@ -491,7 +496,3 @@ class MgtvDanmuProvider(BaseDanmuProvider):
             cursor_ms = next_ms
 
         return comments
-
-    @staticmethod
-    def _comments_duration_seconds(comments: list[DanmuComment]) -> float | None:
-        return max((float(comment.time_seconds) for comment in comments), default=0.0) or None

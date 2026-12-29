@@ -1,3 +1,5 @@
+import re
+
 from app.schemas.config import DanmuAddonConfig
 from app.schemas.domain.media import MediaFullInfo
 from app.schemas.domain.vendor import Vendor
@@ -8,6 +10,7 @@ from app.services.integration.danmu.service import danmu_provider_service
 from app.services.platform.cache_service import cache_service
 
 _FALLBACK_VENDOR_CACHE_TTL_SECONDS = 21600
+_YEAR_RE = re.compile(r"(19|20)\d{2}")
 
 
 class DanmuSourceResolver:
@@ -58,11 +61,13 @@ class DanmuSourceResolver:
 
         resolved = await danmu_provider_service.resolve_fallback_vendors(
             title=media.title,
-            year=media.year,
+            year=self._resolve_search_year(media, season_number),
             media_type=media.media_type,
             season_number=season_number,
             enabled_provider_ids=config.providers,
         )
+        if resolved is None:
+            return []
         await cache_service.set(
             "danmu",
             "fallback_vendors",
@@ -71,6 +76,18 @@ class DanmuSourceResolver:
             _FALLBACK_VENDOR_CACHE_TTL_SECONDS,
         )
         return resolved
+
+    @staticmethod
+    def _resolve_search_year(media: MediaFullInfo, season_number: int | None) -> int | None:
+        if season_number is not None:
+            for season in media.seasons or []:
+                if season.season_number == season_number and season.air_date:
+                    match = _YEAR_RE.search(season.air_date)
+                    if match:
+                        return int(match.group(0))
+            if season_number > 1:
+                return None
+        return media.year
 
 
 danmu_source_resolver = DanmuSourceResolver()

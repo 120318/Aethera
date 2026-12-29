@@ -58,7 +58,7 @@ class DanmuProviderService:
         media_type: MediaType | None,
         season_number: int | None,
         enabled_provider_ids: list[str],
-    ) -> list[Vendor]:
+    ) -> list[Vendor] | None:
         if self._mgtv_provider.provider_id not in set(enabled_provider_ids):
             return []
         try:
@@ -70,7 +70,7 @@ class DanmuProviderService:
             )
         except Exception as exc:
             logger.warning("Danmu fallback search failed: provider=mgtv title=%s error=%s", title, exc)
-            return []
+            return None
         return [vendor] if vendor else []
 
     async def fetch(
