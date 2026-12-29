@@ -53,7 +53,7 @@ const BUILTIN_ADDONS = {
     initialConfig: () => ({
       enabled: false,
       directory_ids: [],
-      providers: ['iqiyi', 'bilibili', 'youku', 'qq'],
+      providers: ['iqiyi', 'bilibili', 'youku', 'qq', 'mgtv'],
       backfill_enabled: true,
       backfill_interval_seconds: 21600,
       backfill_recent_days: 30,

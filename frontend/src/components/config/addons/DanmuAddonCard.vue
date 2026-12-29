@@ -239,6 +239,7 @@ const providerOptions = computed(() => [
   { label: t('settings.addons.danmu.bilibili'), value: 'bilibili' },
   { label: t('settings.addons.danmu.youku'), value: 'youku' },
   { label: t('settings.addons.danmu.qq'), value: 'qq' },
+  { label: t('settings.addons.danmu.mgtv'), value: 'mgtv' },
 ])
 
 const displayAreaOptions = computed(() => [
@@ -251,7 +252,7 @@ function ensureDanmuConfig() {
     props.config.addons.danmu = {
       enabled: false,
       directory_ids: [],
-      providers: ['iqiyi', 'bilibili', 'youku', 'qq'],
+      providers: ['iqiyi', 'bilibili', 'youku', 'qq', 'mgtv'],
       backfill_enabled: true,
       backfill_interval_seconds: 21600,
       backfill_recent_days: 30,
@@ -269,7 +270,7 @@ function ensureDanmuConfig() {
     props.config.addons.danmu.directory_ids = []
   }
   if (!Array.isArray(props.config.addons.danmu.providers)) {
-    props.config.addons.danmu.providers = ['iqiyi', 'bilibili', 'youku', 'qq']
+    props.config.addons.danmu.providers = ['iqiyi', 'bilibili', 'youku', 'qq', 'mgtv']
   }
   if (props.config.addons.danmu.backfill_enabled !== false) {
     props.config.addons.danmu.backfill_enabled = true

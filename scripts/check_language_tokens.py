@@ -112,7 +112,7 @@ TOKEN_ALLOWLIST: dict[str, tuple[str, tuple[str, ...]]] = {
     ),
     "B站": ("domain_match_token", ("backend/app/services/integration/danmu/providers/bilibili.py", "backend/app/services/domain/resource/parser_rules.py", "backend/tests/*")),
     "b站": ("domain_match_token", ("backend/app/services/integration/danmu/providers/bilibili.py",)),
-    "芒果": ("domain_match_token", ("backend/app/services/domain/resource/parser_rules.py",)),
+    "芒果": ("domain_match_token", ("backend/app/services/integration/danmu/providers/mgtv.py", "backend/app/services/domain/resource/parser_rules.py")),
     "芒果tv": (
         "domain_match_token",
         (
@@ -121,7 +121,7 @@ TOKEN_ALLOWLIST: dict[str, tuple[str, tuple[str, ...]]] = {
             "frontend/src/utils/mediaPlatforms.js",
         ),
     ),
-    "芒果TV": ("domain_match_token", ("backend/app/services/domain/media/schedule/platforms.py", "backend/app/services/domain/resource/parser_rules.py", "backend/tests/*")),
+    "芒果TV": ("domain_match_token", ("backend/app/services/integration/danmu/providers/mgtv.py", "backend/app/services/domain/media/schedule/platforms.py", "backend/app/services/domain/resource/parser_rules.py", "backend/tests/*")),
     "无限超越班": ("domain_match_token", ("backend/tests/*",)),
     "湖南卫视": ("domain_match_token", ("backend/app/services/domain/resource/parser_rules.py",)),
     "搜狐": ("domain_match_token", ("backend/app/services/domain/resource/parser_rules.py",)),
@@ -135,8 +135,8 @@ TOKEN_ALLOWLIST: dict[str, tuple[str, tuple[str, ...]]] = {
     "东方明珠": ("domain_match_token", ("backend/app/services/domain/resource/parser_rules.py",)),
 
     # Parser tokens that model resource titles, language tags, subtitles, and episode/disc labels.
-    "第": ("parser_token", ("backend/app/services/integration/danmu/providers/qq.py", "backend/app/services/integration/danmu/episode_matching.py", "backend/app/services/domain/media/provider/normalization.py", "backend/app/services/domain/resource/parser.py", "backend/app/services/domain/resource/tags.py", "backend/app/services/config/default_tags.py", "backend/alembic/versions/*", "backend/app/services/domain/resource/parser_rules.py", "backend/app/utils/title_parser.py", "backend/tests/*", "frontend/src/composables/useMediaDetailPage.js")),
-    "季": ("parser_token", ("backend/app/services/integration/danmu/providers/qq.py", "backend/app/services/domain/media/provider/normalization.py", "backend/app/services/domain/resource/parser.py", "backend/app/services/domain/resource/tags.py", "backend/app/services/config/default_tags.py", "backend/alembic/versions/*", "backend/app/services/domain/resource/parser_rules.py", "backend/app/utils/title_parser.py", "backend/tests/*", "frontend/src/composables/useMediaDetailPage.js")),
+    "第": ("parser_token", ("backend/app/services/integration/danmu/providers/mgtv.py", "backend/app/services/integration/danmu/providers/qq.py", "backend/app/services/integration/danmu/episode_matching.py", "backend/app/services/domain/media/provider/normalization.py", "backend/app/services/domain/resource/parser.py", "backend/app/services/domain/resource/tags.py", "backend/app/services/config/default_tags.py", "backend/alembic/versions/*", "backend/app/services/domain/resource/parser_rules.py", "backend/app/utils/title_parser.py", "backend/tests/*", "frontend/src/composables/useMediaDetailPage.js")),
+    "季": ("parser_token", ("backend/app/services/integration/danmu/providers/mgtv.py", "backend/app/services/integration/danmu/providers/qq.py", "backend/app/services/domain/media/provider/normalization.py", "backend/app/services/domain/resource/parser.py", "backend/app/services/domain/resource/tags.py", "backend/app/services/config/default_tags.py", "backend/alembic/versions/*", "backend/app/services/domain/resource/parser_rules.py", "backend/app/utils/title_parser.py", "backend/tests/*", "frontend/src/composables/useMediaDetailPage.js")),
     "集": ("parser_token", ("backend/app/services/integration/danmu/episode_matching.py", "backend/app/services/domain/resource/parser.py", "backend/app/services/domain/resource/tags.py", "backend/app/services/config/default_tags.py", "backend/alembic/versions/*", "backend/app/services/domain/resource/parser_rules.py", "backend/tests/*")),
     "话": ("parser_token", ("backend/app/services/integration/danmu/episode_matching.py", "backend/tests/*")),
     "期": ("parser_token", ("backend/app/services/integration/danmu/episode_matching.py",)),
@@ -163,7 +163,7 @@ TOKEN_ALLOWLIST: dict[str, tuple[str, tuple[str, ...]]] = {
     "彩蛋": ("parser_token", ("backend/app/services/integration/danmu/episode_matching.py",)),
     "先导片": ("parser_token", ("backend/app/services/integration/danmu/episode_matching.py",)),
     "加更": ("parser_token", ("backend/app/services/integration/danmu/episode_matching.py",)),
-    "电影": ("parser_token", ("backend/app/clients/jackett.py",)),
+    "电影": ("parser_token", ("backend/app/clients/jackett.py", "backend/app/services/integration/danmu/providers/mgtv.py")),
     "电视剧": ("parser_token", ("backend/app/clients/jackett.py",)),
     "剧集": ("parser_token", ("backend/app/clients/jackett.py", "backend/tests/*")),
     "动画": ("parser_token", ("backend/app/clients/jackett.py",)),
@@ -281,7 +281,7 @@ TOKEN_ALLOWLIST: dict[str, tuple[str, tuple[str, ...]]] = {
     "替代": ("parser_token", ("backend/app/services/domain/resource/parser.py",)),
     "代替": ("parser_token", ("backend/app/services/domain/resource/parser.py",)),
     "补档": ("parser_token", ("backend/app/services/domain/resource/parser.py",)),
-    "类型": ("parser_token", ("backend/tests/*",)),
+    "类型": ("parser_token", ("backend/app/services/integration/danmu/providers/mgtv.py", "backend/tests/*")),
     "剧情": ("parser_token", ("backend/tests/*",)),
     "爱情": ("parser_token", ("backend/tests/*",)),
     "主演": ("parser_token", ("backend/tests/*",)),

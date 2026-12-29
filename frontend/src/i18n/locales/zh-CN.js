@@ -2495,6 +2495,7 @@ export default {
         bilibili: 'B 站',
         youku: '优酷',
         qq: '腾讯视频',
+        mgtv: '芒果TV',
         previewLine: '这是一条弹幕预览',
         densityPreview: '弹幕密度预览',
         enabled: '弹幕已启用',

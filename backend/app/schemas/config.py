@@ -432,7 +432,7 @@ class DanmuAddonConfig(BaseModel):
 
     enabled: bool = False
     directory_ids: list[str] = Field(default_factory=list)
-    providers: list[str] = Field(default_factory=lambda: ["iqiyi", "bilibili", "youku", "qq"])
+    providers: list[str] = Field(default_factory=lambda: ["iqiyi", "bilibili", "youku", "qq", "mgtv"])
     backfill_enabled: bool = True
     backfill_interval_seconds: int = 21600
     backfill_recent_days: int = 30
