@@ -111,6 +111,23 @@ class TestDanmuAddonContracts(unittest.TestCase):
         self.assertEqual("danmu.backfill", jobs[0].id)
         self.assertEqual(600, jobs[0].interval_seconds)
 
+        default_config = AddonsConfig.model_validate(
+            {
+                "danmu": {
+                    "enabled": True,
+                    "directory_ids": ["dir-1"],
+                    "backfill_enabled": True,
+                    "backfill_interval_seconds": 21600,
+                }
+            }
+        )
+        with patch("app.addons.descriptors.danmu_application_service.config", return_value=default_config.danmu):
+            default_jobs = _danmu_jobs()
+
+        self.assertEqual(1, len(default_jobs))
+        self.assertEqual("danmu.backfill", default_jobs[0].id)
+        self.assertEqual(900, default_jobs[0].interval_seconds)
+
     def test_danmu_backfill_job_not_registered_when_disabled(self):
         config = AddonsConfig.model_validate(
             {"danmu": {"enabled": True, "backfill_enabled": False}}

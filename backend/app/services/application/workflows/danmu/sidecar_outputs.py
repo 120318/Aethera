@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
+from xml.etree import ElementTree
 
 from app.schemas.config import DanmuAddonConfig
 from app.services.application.workflows.danmu.formatters import build_ass, build_xml
@@ -25,6 +26,18 @@ def expected_sidecar_paths(video_path: Path, config: DanmuAddonConfig) -> list[P
 
 def danmu_output_conflicts(path: Path) -> bool:
     return path.is_symlink() or (path.exists() and (not path.is_file() or not is_danmu_sidecar_path(path)))
+
+
+def count_xml_comments(xml_path: Path) -> int | None:
+    if not xml_path.is_file() or danmu_output_conflicts(xml_path):
+        return None
+    try:
+        root = ElementTree.fromstring(xml_path.read_bytes())
+    except (OSError, ElementTree.ParseError):
+        return None
+    if root.tag != "i":
+        return None
+    return len(root.findall(".//d"))
 
 
 def write_outputs(

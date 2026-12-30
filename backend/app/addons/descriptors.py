@@ -29,6 +29,7 @@ from app.services.application.commands.service import command_service
 from app.services.audit.event_service import event_service
 from app.services.domain.library.service import library_service
 from app.services.application.workflows.danmu import danmu_application_service
+from app.services.application.workflows.danmu.backfill_policy import FRESH_DANMU_REFRESH_INTERVAL_SECONDS
 from app.services.application.workflows.notifications import notification_application_service
 from app.services.application.workflows.subtitles import subtitle_application_service
 from app.services.platform.auth_provider_service import auth_provider_service
@@ -121,10 +122,10 @@ def _danmu_jobs() -> list[AddonJobSpec]:
             id="danmu.backfill",
             name="Danmu Backfill",
             trigger="interval",
-            interval_seconds=config.backfill_interval_seconds,
+            interval_seconds=min(config.backfill_interval_seconds, FRESH_DANMU_REFRESH_INTERVAL_SECONDS),
             max_instances=1,
             handler=danmu_application_service.run_backfill,
-        )
+        ),
     ]
 
 

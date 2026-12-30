@@ -10,9 +10,11 @@ from app.schemas.domain.library import LibraryFile, LibraryFileArtifactStatus, L
 from app.schemas.exception import InvalidRequestException, ResourceNotFoundException
 from app.services.application.workflows.danmu.duration_guard import danmu_duration_guard
 from app.services.application.workflows.danmu.sidecar_outputs import (
+    count_xml_comments,
     danmu_output_conflicts,
     expected_sidecar_paths,
     remove_outputs,
+    sidecar_path,
     write_outputs,
 )
 from app.services.domain.library.file_version import LibraryFileVersion, library_file_version
@@ -28,6 +30,7 @@ class DanmuArtifactCommitResult:
     xml_path: Path | None = None
     ass_path: Path | None = None
     duration_mismatch: bool = False
+    preserved_existing: bool = False
 
 
 class DanmuArtifactCommitter:
@@ -63,12 +66,37 @@ class DanmuArtifactCommitter:
         expected_version: LibraryFileVersion,
         result: DanmuFetchResult,
         config: DanmuAddonConfig,
+        *,
+        preserve_existing_on_refresh: bool = False,
     ) -> DanmuArtifactCommitResult:
         async with self._current_target(
             library_file,
             expected_version,
         ) as (current_file, current_path):
+            if preserve_existing_on_refresh:
+                current_xml = sidecar_path(current_path, "xml")
+                current_count = count_xml_comments(current_xml) if current_xml.is_file() else None
+                if current_count is not None and len(result.comments) <= current_count:
+                    await self._mark_expected(
+                        current_file,
+                        current_path,
+                        config,
+                        LibraryFileArtifactStatus.succeeded,
+                    )
+                    return DanmuArtifactCommitResult(video_path=current_path, preserved_existing=True)
             if await danmu_duration_guard.has_duration_mismatch(current_path, result, config):
+                if preserve_existing_on_refresh:
+                    await self._mark_expected(
+                        current_file,
+                        current_path,
+                        config,
+                        LibraryFileArtifactStatus.succeeded,
+                    )
+                    return DanmuArtifactCommitResult(
+                        video_path=current_path,
+                        duration_mismatch=True,
+                        preserved_existing=True,
+                    )
                 remove_outputs(current_path, config)
                 await self._mark_expected(
                     current_file,
