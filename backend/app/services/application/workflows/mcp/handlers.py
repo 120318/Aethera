@@ -211,8 +211,8 @@ async def handle_list_recent_actions(arguments_json: str) -> str:
         limit=payload.limit,
         offset=0,
         media_id=payload.media_id,
-        action_name=[payload.action_name] if payload.action_name else None,
-        status=[payload.status] if payload.status else None,
+        action_names=[payload.action_name] if payload.action_name else None,
+        statuses=[payload.status] if payload.status else None,
     )
     records: list[ActionRecord] = list(actions)
     return _dump_list(records)

@@ -399,3 +399,25 @@ def test_mcp_read_and_operate_tool_handlers(monkeypatch: pytest.MonkeyPatch) -> 
     sent_cmd = set_state_mock.await_args.args[1]
     assert sent_cmd.active is False
     assert sent_cmd.followed is True
+
+    # 12. list_recent_actions uses action_names/statuses matching ActionService.list_actions signature
+    with patch(
+        "app.services.application.workflows.mcp.handlers.action_service.list_actions",
+        autospec=True,
+        return_value=(0, []),
+    ) as list_actions_mock:
+        actions_res = _rpc(
+            client,
+            {
+                "jsonrpc": "2.0",
+                "id": 23,
+                "method": "tools/call",
+                "params": {
+                    "name": "list_recent_actions",
+                    "arguments": {"action_name": "danmu.generate", "status": "skipped"},
+                },
+            },
+            token="read-secret-token",
+        ).json()
+    assert actions_res["result"]["isError"] is False
+    assert list_actions_mock.call_args.kwargs["action_names"] == ["danmu.generate"]
