@@ -12,8 +12,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.main import app
 from app.schemas.config import BrowseSource, DanmuAddonConfig
+from app.schemas.domain.action import ActionActor, ActionKind, ActionRecord, ActionSource, ActionStatus, ActionTargetType, ActionTrigger
 from app.schemas.domain.download import TaskContext, TaskData, TaskStatus
-from app.schemas.domain.media import MediaFullInfo
+from app.schemas.domain.media import MediaFullInfo, MediaIdentity
 from app.schemas.domain.media_types import MediaType
 from app.schemas.domain.library import (
     LibraryFile,
@@ -400,11 +401,31 @@ def test_mcp_read_and_operate_tool_handlers(monkeypatch: pytest.MonkeyPatch) -> 
     assert sent_cmd.active is False
     assert sent_cmd.followed is True
 
-    # 12. list_recent_actions uses action_names/statuses matching ActionService.list_actions signature
+    # 12. list_recent_actions uses action_names/statuses and filters season_number before applying limit
+    action_s1 = ActionRecord(
+        id="act-s1",
+        ts=100.0,
+        kind=ActionKind.addon,
+        action_name="danmu.generate",
+        status=ActionStatus.skipped,
+        actor=ActionActor.system,
+        trigger=ActionTrigger.scheduler,
+        source=ActionSource.addon,
+        target_type=ActionTargetType.danmu_sidecar,
+        target_id="/s1.mkv",
+        media=MediaIdentity(media_id=media_id, title="Show", year=2026, media_type=MediaType.tv, season_number=1),
+    )
+    action_s2 = action_s1.model_copy(
+        update={
+            "id": "act-s2",
+            "target_id": "/s2.mkv",
+            "media": MediaIdentity(media_id=media_id, title="Show", year=2026, media_type=MediaType.tv, season_number=2),
+        }
+    )
     with patch(
         "app.services.application.workflows.mcp.handlers.action_service.list_actions",
         autospec=True,
-        return_value=(0, []),
+        return_value=(2, [action_s1, action_s2]),
     ) as list_actions_mock:
         actions_res = _rpc(
             client,
@@ -414,10 +435,18 @@ def test_mcp_read_and_operate_tool_handlers(monkeypatch: pytest.MonkeyPatch) -> 
                 "method": "tools/call",
                 "params": {
                     "name": "list_recent_actions",
-                    "arguments": {"action_name": "danmu.generate", "status": "skipped"},
+                    "arguments": {
+                        "media_id": "tmdb:tv:286160",
+                        "season_number": 2,
+                        "action_name": "danmu.generate",
+                        "status": "skipped",
+                        "limit": 1,
+                    },
                 },
             },
             token="read-secret-token",
         ).json()
     assert actions_res["result"]["isError"] is False
+    actions_data = json.loads(actions_res["result"]["content"][0]["text"])
+    assert [item["id"] for item in actions_data] == ["act-s2"]
     assert list_actions_mock.call_args.kwargs["action_names"] == ["danmu.generate"]

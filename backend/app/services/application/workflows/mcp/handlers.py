@@ -207,15 +207,38 @@ async def handle_list_scheduler_jobs(arguments_json: str) -> str:
 
 async def handle_list_recent_actions(arguments_json: str) -> str:
     payload = ListRecentActionsToolInput.model_validate_json(arguments_json)
-    _total, actions = action_service.list_actions(
-        limit=payload.limit,
-        offset=0,
-        media_id=payload.media_id,
-        action_names=[payload.action_name] if payload.action_name else None,
-        statuses=[payload.status] if payload.status else None,
-    )
-    records: list[ActionRecord] = list(actions)
-    return _dump_list(records)
+    if payload.season_number is None:
+        _total, actions = action_service.list_actions(
+            limit=payload.limit,
+            offset=0,
+            media_id=payload.media_id,
+            action_names=[payload.action_name] if payload.action_name else None,
+            statuses=[payload.status] if payload.status else None,
+        )
+        return _dump_list(list(actions))
+
+    matched: list[ActionRecord] = []
+    offset = 0
+    page_size = 200
+    while len(matched) < payload.limit:
+        total, page = action_service.list_actions(
+            limit=page_size,
+            offset=offset,
+            media_id=payload.media_id,
+            action_names=[payload.action_name] if payload.action_name else None,
+            statuses=[payload.status] if payload.status else None,
+        )
+        if not page:
+            break
+        for action in page:
+            if action.media is not None and action.media.season_number == payload.season_number:
+                matched.append(action)
+                if len(matched) >= payload.limit:
+                    break
+        offset += len(page)
+        if offset >= total:
+            break
+    return _dump_list(matched)
 
 
 async def handle_list_recent_events(arguments_json: str) -> str:
