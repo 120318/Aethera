@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse, RedirectResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.exception_handlers import handle_http_exception, handle_request_validation_error
+from app.api.mcp import mcp_router
 from app.api.v1.api import api_router
 from app.api.auth_middleware import AuthASGIMiddleware
 from app.api.http_timing_middleware import HttpTimingASGIMiddleware
@@ -113,6 +114,7 @@ app.add_middleware(HttpTimingASGIMiddleware)
 
 # include versioned API routers
 app.include_router(api_router)
+app.include_router(mcp_router)
 
 app.add_exception_handler(RequestValidationError, handle_request_validation_error)
 app.add_exception_handler(StarletteHTTPException, handle_http_exception)

@@ -1,0 +1,228 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import sys
+from unittest.mock import AsyncMock, patch
+
+from fastapi.testclient import TestClient
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from app.main import app
+from app.schemas.config import DanmuAddonConfig
+from app.schemas.domain.library import (
+    LibraryFile,
+    LibraryFileArtifact,
+    LibraryFileArtifactStatus,
+    LibraryFileArtifactType,
+)
+from app.schemas.domain.media_subscription_state import MediaSubscriptionStateView
+from app.schemas.domain.resource_attributes import ResourceAttributes
+from app.schemas.media_id import MediaID
+from app.services.platform.mcp_auth_service import ENV_MCP_OPERATE_TOKENS, ENV_MCP_READ_TOKENS
+
+
+def _rpc(client: TestClient, payload: dict[str, object], token: str | None = None):
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    return client.post("/mcp", json=payload, headers=headers)
+
+
+def test_mcp_disabled_without_configured_tokens(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(ENV_MCP_READ_TOKENS, raising=False)
+    monkeypatch.delenv(ENV_MCP_OPERATE_TOKENS, raising=False)
+    client = TestClient(app)
+
+    res = _rpc(client, {"jsonrpc": "2.0", "id": 1, "method": "ping"})
+    assert res.status_code == 503
+
+
+def test_mcp_auth_protocol_and_scope_enforcement(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(ENV_MCP_READ_TOKENS, "read-secret-token")
+    monkeypatch.setenv(ENV_MCP_OPERATE_TOKENS, "operate-secret-token")
+    client = TestClient(app)
+
+    # Missing or wrong token -> 401
+    assert _rpc(client, {"jsonrpc": "2.0", "id": 1, "method": "ping"}).status_code == 401
+    assert _rpc(client, {"jsonrpc": "2.0", "id": 1, "method": "ping"}, token="wrong").status_code == 401
+
+    # Transport verbs
+    assert client.get("/mcp").status_code == 405
+    assert client.delete("/mcp").status_code == 204
+
+    # Initialize + notification + ping
+    init_res = _rpc(
+        client,
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26"}},
+        token="read-secret-token",
+    )
+    assert init_res.status_code == 200
+    init_body = init_res.json()
+    assert init_body["result"]["protocolVersion"] == "2025-03-26"
+    assert init_body["result"]["serverInfo"]["name"] == "aethera"
+
+    notif_res = _rpc(
+        client,
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        token="read-secret-token",
+    )
+    assert notif_res.status_code == 202
+
+    ping_res = _rpc(client, {"jsonrpc": "2.0", "id": 2, "method": "ping"}, token="read-secret-token")
+    assert ping_res.status_code == 200
+    assert ping_res.json() == {"jsonrpc": "2.0", "id": 2, "result": {}}
+
+    # Read scope sees only read tools and cannot call operate tools
+    read_tools = _rpc(client, {"jsonrpc": "2.0", "id": 3, "method": "tools/list"}, token="read-secret-token").json()
+    read_names = [tool["name"] for tool in read_tools["result"]["tools"]]
+    assert "get_media_status" in read_names
+    assert "generate_danmu" not in read_names
+    assert len(read_names) == 8
+
+    forbidden = _rpc(
+        client,
+        {
+            "jsonrpc": "2.0",
+            "id": 4,
+            "method": "tools/call",
+            "params": {"name": "trigger_scheduler_job", "arguments": {"job_id": "danmu.backfill"}},
+        },
+        token="read-secret-token",
+    ).json()
+    assert forbidden["error"]["code"] == -32003
+
+    # Operate scope sees all 13 tools
+    op_tools = _rpc(client, {"jsonrpc": "2.0", "id": 5, "method": "tools/list"}, token="operate-secret-token").json()
+    assert len(op_tools["result"]["tools"]) == 13
+
+
+def test_mcp_read_and_operate_tool_handlers(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(ENV_MCP_READ_TOKENS, "read-secret-token")
+    monkeypatch.setenv(ENV_MCP_OPERATE_TOKENS, "operate-secret-token")
+    client = TestClient(app)
+
+    # 1. get_danmu_config
+    cfg = DanmuAddonConfig(enabled=True, providers=["iqiyi", "mgtv"], directory_ids=["dir-1"])
+    with patch("app.services.application.workflows.mcp.handlers.danmu_application_service.config", return_value=cfg):
+        res = _rpc(
+            client,
+            {"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {"name": "get_danmu_config", "arguments": {}}},
+            token="read-secret-token",
+        ).json()
+    parsed = json.loads(res["result"]["content"][0]["text"])
+    assert parsed["enabled"] is True
+    assert parsed["providers"] == ["iqiyi", "mgtv"]
+
+    # 2. get_media_status aggregates subscription, library files, artifacts, and tasks
+    media_id = MediaID.model_validate("tmdb:tv:286160")
+    file_e08 = LibraryFile(
+        id="file-e08",
+        task_id="task-e08",
+        directory_id="dir-1",
+        media_id=media_id,
+        path="tv/Show/Season 01",
+        file_name="Show - S01E08.mkv",
+        file_size=2048,
+        created_at=1798625137.0,
+        resource_attributes=ResourceAttributes(seasons=[1], episodes=[8]),
+    )
+    art_e08 = LibraryFileArtifact(
+        id="art-e08",
+        library_file_id="file-e08",
+        artifact_type=LibraryFileArtifactType.danmu_xml,
+        expected_path="/data/library/tv/Show/Season 01/Show - S01E08.xml",
+        status=LibraryFileArtifactStatus.skipped,
+        last_error="no_danmu",
+        created_at=1798625137.0,
+        updated_at=1798626763.0,
+    )
+    sub_view = MediaSubscriptionStateView(
+        media_id=media_id,
+        season_number=1,
+        active=True,
+        followed=True,
+        sub_id="sub-1",
+    )
+    with (
+        patch("app.services.application.workflows.mcp.handlers.subscription_query_service.get_current", new=AsyncMock(return_value=sub_view)),
+        patch("app.services.application.workflows.mcp.handlers.library_service.get_files_by_media", new=AsyncMock(return_value=[file_e08])),
+        patch("app.services.application.workflows.mcp.handlers.library_service.is_primary_file", return_value=True),
+        patch("app.services.application.workflows.mcp.handlers.library_service.get_artifacts_by_file_ids", new=AsyncMock(return_value=[art_e08])),
+        patch("app.services.application.workflows.mcp.handlers.library_service.build_file_exists_map", return_value={"file-e08": True}),
+        patch("app.services.application.workflows.mcp.handlers.download_service.list_media_tasks_for_overview", new=AsyncMock(return_value=[])),
+    ):
+        status_res = _rpc(
+            client,
+            {
+                "jsonrpc": "2.0",
+                "id": 11,
+                "method": "tools/call",
+                "params": {"name": "get_media_status", "arguments": {"media_id": "tmdb:tv:286160", "season_number": 1}},
+            },
+            token="read-secret-token",
+        ).json()
+    status_data = json.loads(status_res["result"]["content"][0]["text"])
+    assert status_data["subscription_active"] is True
+    assert status_data["file_count"] == 1
+    assert status_data["files"][0]["episode_number"] == 8
+    assert status_data["files"][0]["artifacts"][0]["last_error"] == "no_danmu"
+
+    # 3. generate_danmu filters by episode_numbers
+    file_e07 = file_e08.model_copy(
+        update={
+            "id": "file-e07",
+            "file_name": "Show - S01E07.mkv",
+            "resource_attributes": ResourceAttributes(seasons=[1], episodes=[7]),
+        }
+    )
+    run_danmu_mock = AsyncMock(return_value=1)
+    with (
+        patch("app.services.application.workflows.mcp.handlers.library_service.get_files_by_media", new=AsyncMock(return_value=[file_e07, file_e08])),
+        patch("app.services.application.workflows.mcp.handlers.library_service.is_primary_file", return_value=True),
+        patch("app.services.application.workflows.mcp.handlers.danmu_application_service.run_for_library_files", run_danmu_mock),
+    ):
+        gen_res = _rpc(
+            client,
+            {
+                "jsonrpc": "2.0",
+                "id": 12,
+                "method": "tools/call",
+                "params": {
+                    "name": "generate_danmu",
+                    "arguments": {"media_id": "tmdb:tv:286160", "season_number": 1, "episode_numbers": [8]},
+                },
+            },
+            token="operate-secret-token",
+        ).json()
+    gen_data = json.loads(gen_res["result"]["content"][0]["text"])
+    assert gen_data["matched_file_count"] == 1
+    assert gen_data["generated_count"] == 1
+    assert [f.id for f in run_danmu_mock.await_args.args[0]] == ["file-e08"]
+
+    # 4. trigger_scheduler_job
+    trigger_mock = AsyncMock()
+    with patch("app.services.application.workflows.mcp.handlers.scheduler_runtime_service.trigger_job", trigger_mock):
+        trig_res = _rpc(
+            client,
+            {
+                "jsonrpc": "2.0",
+                "id": 13,
+                "method": "tools/call",
+                "params": {"name": "trigger_scheduler_job", "arguments": {"job_id": "danmu.backfill"}},
+            },
+            token="operate-secret-token",
+        ).json()
+    assert json.loads(trig_res["result"]["content"][0]["text"]) == {"job_id": "danmu.backfill", "triggered": True}
+    trigger_mock.assert_awaited_once_with("danmu.backfill")
+
+    # 5. Unknown method -> -32601, invalid tool arguments -> -32602
+    unknown_res = _rpc(client, {"jsonrpc": "2.0", "id": 14, "method": "foo/bar"}, token="read-secret-token").json()
+    assert unknown_res["error"]["code"] == -32601
+
+    bad_args = _rpc(
+        client,
+        {"jsonrpc": "2.0", "id": 15, "method": "tools/call", "params": {"name": "search_media", "arguments": {}}},
+        token="read-secret-token",
+    ).json()
+    assert bad_args["error"]["code"] == -32602
