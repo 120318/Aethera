@@ -54,10 +54,19 @@ def test_mcp_auth_protocol_and_scope_enforcement(monkeypatch: pytest.MonkeyPatch
     assert client.get("/mcp").status_code == 405
     assert client.delete("/mcp").status_code == 204
 
-    # Initialize + notification + ping
+    # Initialize with nested client capabilities + notification + ping
     init_res = _rpc(
         client,
-        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26"}},
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-03-26",
+                "capabilities": {"roots": {"listChanged": True}, "sampling": {}},
+                "clientInfo": {"name": "test-client", "version": "1.0.0"},
+            },
+        },
         token="read-secret-token",
     )
     assert init_res.status_code == 200
@@ -76,12 +85,14 @@ def test_mcp_auth_protocol_and_scope_enforcement(monkeypatch: pytest.MonkeyPatch
     assert ping_res.status_code == 200
     assert ping_res.json() == {"jsonrpc": "2.0", "id": 2, "result": {}}
 
-    # Read scope sees only read tools and cannot call operate tools
+    # Read scope sees only read tools (with string media_id schema) and cannot call operate tools
     read_tools = _rpc(client, {"jsonrpc": "2.0", "id": 3, "method": "tools/list"}, token="read-secret-token").json()
     read_names = [tool["name"] for tool in read_tools["result"]["tools"]]
     assert "get_media_status" in read_names
     assert "generate_danmu" not in read_names
     assert len(read_names) == 8
+    status_tool = next(tool for tool in read_tools["result"]["tools"] if tool["name"] == "get_media_status")
+    assert status_tool["inputSchema"]["properties"]["media_id"]["type"] == "string"
 
     forbidden = _rpc(
         client,
@@ -171,17 +182,24 @@ def test_mcp_read_and_operate_tool_handlers(monkeypatch: pytest.MonkeyPatch) -> 
     assert status_data["files"][0]["episode_number"] == 8
     assert status_data["files"][0]["artifacts"][0]["last_error"] == "no_danmu"
 
-    # 3. generate_danmu filters by episode_numbers
-    file_e07 = file_e08.model_copy(
+    # 3. generate_danmu filters by episode_numbers including multi-episode files
+    file_e07_e08 = file_e08.model_copy(
         update={
-            "id": "file-e07",
-            "file_name": "Show - S01E07.mkv",
-            "resource_attributes": ResourceAttributes(seasons=[1], episodes=[7]),
+            "id": "file-e07-e08",
+            "file_name": "Show - S01E07-E08.mkv",
+            "resource_attributes": ResourceAttributes(seasons=[1], episodes=[7, 8]),
+        }
+    )
+    file_e06 = file_e08.model_copy(
+        update={
+            "id": "file-e06",
+            "file_name": "Show - S01E06.mkv",
+            "resource_attributes": ResourceAttributes(seasons=[1], episodes=[6]),
         }
     )
     run_danmu_mock = AsyncMock(return_value=1)
     with (
-        patch("app.services.application.workflows.mcp.handlers.library_service.get_files_by_media", new=AsyncMock(return_value=[file_e07, file_e08])),
+        patch("app.services.application.workflows.mcp.handlers.library_service.get_files_by_media", new=AsyncMock(return_value=[file_e06, file_e07_e08])),
         patch("app.services.application.workflows.mcp.handlers.library_service.is_primary_file", return_value=True),
         patch("app.services.application.workflows.mcp.handlers.danmu_application_service.run_for_library_files", run_danmu_mock),
     ):
@@ -201,7 +219,7 @@ def test_mcp_read_and_operate_tool_handlers(monkeypatch: pytest.MonkeyPatch) -> 
     gen_data = json.loads(gen_res["result"]["content"][0]["text"])
     assert gen_data["matched_file_count"] == 1
     assert gen_data["generated_count"] == 1
-    assert [f.id for f in run_danmu_mock.await_args.args[0]] == ["file-e08"]
+    assert [f.id for f in run_danmu_mock.await_args.args[0]] == ["file-e07-e08"]
 
     # 4. trigger_scheduler_job
     trigger_mock = AsyncMock()

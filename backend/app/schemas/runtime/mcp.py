@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema
 
 from app.schemas.domain.action import ActionStatus
 from app.schemas.domain.download import TaskStatus
@@ -11,11 +11,30 @@ from app.schemas.domain.media_types import MediaType
 from app.schemas.media_id import MediaID
 
 McpToolArgValue = str | int | float | bool | list[int] | list[str] | None
+McpMediaId = Annotated[MediaID, WithJsonSchema({"type": "string"})]
+
+
+class McpClientRootsCapability(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    listChanged: bool | None = None
+
+
+class McpClientCapabilities(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    roots: McpClientRootsCapability | None = None
+
+
+class McpClientInfo(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    name: str | None = None
+    version: str | None = None
 
 
 class McpInitializeParams(BaseModel):
     model_config = ConfigDict(extra="allow")
     protocolVersion: str | None = None
+    capabilities: McpClientCapabilities | None = None
+    clientInfo: McpClientInfo | None = None
 
 
 class McpToolCallParams(BaseModel):
@@ -24,10 +43,10 @@ class McpToolCallParams(BaseModel):
 
 
 class McpRpcEnvelope(BaseModel):
+    model_config = ConfigDict(extra="allow")
     jsonrpc: Literal["2.0"]
     id: int | str | None = None
     method: str = Field(..., min_length=1)
-    params: dict[str, McpToolArgValue | dict[str, McpToolArgValue]] | None = None
 
 
 class SearchMediaToolInput(BaseModel):
@@ -38,7 +57,7 @@ class SearchMediaToolInput(BaseModel):
 
 
 class MediaStatusToolInput(BaseModel):
-    media_id: MediaID = Field(..., description="Canonical media ID (movie or TV series)")
+    media_id: McpMediaId = Field(..., description="Canonical media ID string (movie or TV series)")
     season_number: int | None = Field(default=None, gt=0, description="Season number (required for TV shows)")
 
 
@@ -47,13 +66,13 @@ class EmptyToolInput(BaseModel):
 
 
 class ListActiveTasksToolInput(BaseModel):
-    media_id: MediaID | None = Field(default=None, description="Optional canonical media ID filter")
+    media_id: McpMediaId | None = Field(default=None, description="Optional canonical media ID string filter")
     season_number: int | None = Field(default=None, gt=0, description="Optional season number filter for TV shows")
     limit: int = Field(default=20, ge=1, le=100, description="Maximum number of tasks to return")
 
 
 class ListRecentActionsToolInput(BaseModel):
-    media_id: MediaID | None = Field(default=None, description="Optional canonical media ID filter")
+    media_id: McpMediaId | None = Field(default=None, description="Optional canonical media ID string filter")
     season_number: int | None = Field(default=None, gt=0, description="Optional season number filter for TV shows")
     action_name: str | None = Field(default=None, description="Optional action name such as danmu.generate")
     status: ActionStatus | None = Field(default=None, description="Optional action status filter")
@@ -61,14 +80,14 @@ class ListRecentActionsToolInput(BaseModel):
 
 
 class ListRecentEventsToolInput(BaseModel):
-    media_id: MediaID | None = Field(default=None, description="Optional canonical media ID filter")
+    media_id: McpMediaId | None = Field(default=None, description="Optional canonical media ID string filter")
     season_number: int | None = Field(default=None, gt=0, description="Optional season number filter for TV shows")
     keyword: str | None = Field(default=None, description="Optional keyword filter")
     limit: int = Field(default=20, ge=1, le=100, description="Maximum number of events to return")
 
 
 class SetSubscriptionStateToolInput(BaseModel):
-    media_id: MediaID = Field(..., description="Canonical media ID")
+    media_id: McpMediaId = Field(..., description="Canonical media ID string")
     season_number: int | None = Field(default=None, gt=0, description="Required for TV shows")
     active: bool | None = Field(default=None, description="Enable or disable automatic download subscription")
     followed: bool | None = Field(default=None, description="Enable or disable follow/reminder state")
@@ -79,7 +98,7 @@ class RunSubscriptionToolInput(BaseModel):
 
 
 class GenerateDanmuToolInput(BaseModel):
-    media_id: MediaID = Field(..., description="Canonical media ID")
+    media_id: McpMediaId = Field(..., description="Canonical media ID string")
     season_number: int | None = Field(default=None, gt=0, description="Optional season number filter for TV shows")
     episode_numbers: list[int] | None = Field(
         default=None,
@@ -88,7 +107,7 @@ class GenerateDanmuToolInput(BaseModel):
 
 
 class FillMissingSubtitlesToolInput(BaseModel):
-    media_id: MediaID = Field(..., description="Canonical media ID")
+    media_id: McpMediaId = Field(..., description="Canonical media ID string")
     season_number: int | None = Field(default=None, gt=0, description="Optional season number filter for TV shows")
 
 

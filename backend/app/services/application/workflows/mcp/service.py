@@ -251,7 +251,9 @@ class McpApplicationService:
             return None
 
         raw_id = envelope.id
-        params_map = envelope.params or {}
+        extra_map = envelope.model_extra or {}
+        raw_params = extra_map["params"] if "params" in extra_map else None
+        params_map = {} if raw_params is None else raw_params
 
         if envelope.method == "initialize":
             try:

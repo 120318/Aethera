@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from app.schemas.domain.action import ActionRecord
 from app.schemas.domain.download import TaskData, TaskStatus
 from app.schemas.domain.event import Event
-from app.schemas.domain.library import LibraryFileArtifact
+from app.schemas.domain.library import LibraryFile, LibraryFileArtifact
 from app.schemas.domain.media import MediaTarget
 from app.schemas.domain.media_subscription_state import (
     resolve_upgrade_policy_for_mode,
@@ -281,13 +281,20 @@ async def handle_run_subscription(arguments_json: str) -> str:
     return _dump_json(result)
 
 
+def _file_episode_numbers(library_file: LibraryFile) -> set[int]:
+    attrs = library_file.resource_attributes
+    if not attrs or not attrs.episodes:
+        return set()
+    return {int(episode) for episode in attrs.episodes}
+
+
 async def handle_generate_danmu(arguments_json: str) -> str:
     payload = GenerateDanmuToolInput.model_validate_json(arguments_json)
     files = await library_service.get_files_by_media(payload.media_id, season=payload.season_number)
     primary_files = [item for item in files if library_service.is_primary_file(item)]
     if payload.episode_numbers:
         wanted = set(payload.episode_numbers)
-        primary_files = [item for item in primary_files if episode_number_for_file(item) in wanted]
+        primary_files = [item for item in primary_files if _file_episode_numbers(item) & wanted]
     if not primary_files:
         raise ResourceNotFoundException("backendErrors.resourceFileNotFound")
     generated = await danmu_application_service.run_for_library_files(primary_files)
