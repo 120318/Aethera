@@ -390,17 +390,16 @@ class DanmuApplicationService:
                         initial_version,
                         result,
                         config,
+                        preserve_existing_on_refresh=existing_comment_count is not None,
                     )
-                    if commit.duration_mismatch:
+                    if commit.duration_mismatch or commit.preserved_existing:
+                        reason = "duration_mismatch" if commit.duration_mismatch else "unchanged"
                         if owns_action:
-                            action_service.mark_skipped(action_id, message_params={"reason": "duration_mismatch"})
+                            action_service.mark_skipped(action_id, message_params={"reason": reason})
                         return DanmuGenerationOutcome(
-                            status=ActionStatus.skipped,
-                            video_path=str(commit.video_path),
-                            episode_number=episode_number,
-                            action_id=action_id,
-                            task_id=event_task_id,
-                            provider=result.provider,
+                            status=ActionStatus.skipped, video_path=str(commit.video_path),
+                            episode_number=episode_number, action_id=action_id,
+                            task_id=event_task_id, provider=result.provider,
                         )
                     logger.info(
                         "Danmu generated: provider=%s path=%s xml=%s ass=%s",
@@ -456,6 +455,8 @@ class DanmuApplicationService:
                 await danmu_artifact_committer.mark_status(
                     library_file, initial_version, config, LibraryFileArtifactStatus.succeeded, ignore_stale=True,
                 )
+                if owns_action:
+                    action_service.mark_failed(action_id, error="cancelled")
                 raise
             await danmu_artifact_committer.mark_status(
                 library_file,

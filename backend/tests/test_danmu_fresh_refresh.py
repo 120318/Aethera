@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import date
 import os
 from pathlib import Path
@@ -24,7 +25,8 @@ from app.schemas.domain.media import MediaFullInfo
 from app.schemas.domain.media_types import MediaType
 from app.schemas.domain.vendor import Vendor
 from app.schemas.media_id import MediaID
-from app.services.application.workflows.danmu.artifact_commit import DanmuArtifactCommitResult
+from app.services.application.workflows.danmu.artifact_commit import DanmuArtifactCommitResult, DanmuArtifactCommitter
+from app.services.domain.library.file_version import library_file_version
 from app.services.application.workflows.danmu.formatters import build_xml
 from app.services.application.workflows.danmu.service import DanmuApplicationService, DanmuGenerationOutcome
 from app.services.application.workflows.danmu.sidecar_outputs import count_xml_comments, sidecar_path
@@ -260,3 +262,98 @@ async def test_scheduler_refresh_preserves_existing_xml_unless_comment_count_gro
         assert outcome_2.status == ActionStatus.completed
         commit_mock_2.assert_awaited_once()
         refresh_mock_2.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_committer_rechecks_count_under_lock_and_preserves_existing_on_duration_mismatch() -> None:
+    committer = DanmuArtifactCommitter()
+    config = DanmuAddonConfig(enabled=True, directory_ids=["dir-1"], output_ass=False)
+    now = time.time()
+
+    with TemporaryDirectory() as tmp_dir:
+        root = Path(tmp_dir)
+        video_path = root / "美顺与长生 - S01E05.mkv"
+        video_path.write_text("video")
+        xml_path = sidecar_path(video_path, "xml")
+        existing_comments = [DanmuComment(time_seconds=float(i), text=f"c{i}") for i in range(1, 5)]
+        xml_path.write_text(build_xml(existing_comments))
+        library_file = _build_library_file(root, created_at=now - 1800)
+        version = library_file_version(library_file)
+
+        # Case 1: concurrent richer write already put 4 comments on disk; incoming 3 comments must not overwrite
+        mark_artifact_mock = AsyncMock()
+        with (
+            patch("app.services.application.workflows.danmu.artifact_commit.library_service.find_file_by_id", new=AsyncMock(return_value=library_file)),
+            patch("app.services.application.workflows.danmu.artifact_commit.library_service.is_primary_file", return_value=True),
+            patch("app.services.application.workflows.danmu.artifact_commit.library_service.mark_artifact", mark_artifact_mock),
+        ):
+            smaller = DanmuFetchResult(provider="mgtv", comments=existing_comments[:3], source_id="1")
+            res = await committer.commit(library_file, version, smaller, config, preserve_existing_on_refresh=True)
+
+        assert res.preserved_existing is True
+        assert res.duration_mismatch is False
+        assert count_xml_comments(xml_path) == 4
+        assert mark_artifact_mock.await_args.kwargs["status"] == LibraryFileArtifactStatus.succeeded
+
+        # Case 2: incoming has more comments (6 > 4) but fails duration guard -> keep existing XML & mark succeeded
+        mark_artifact_mock_2 = AsyncMock()
+        with (
+            patch("app.services.application.workflows.danmu.artifact_commit.library_service.find_file_by_id", new=AsyncMock(return_value=library_file)),
+            patch("app.services.application.workflows.danmu.artifact_commit.library_service.is_primary_file", return_value=True),
+            patch("app.services.application.workflows.danmu.artifact_commit.library_service.mark_artifact", mark_artifact_mock_2),
+            patch("app.services.application.workflows.danmu.artifact_commit.danmu_duration_guard.has_duration_mismatch", new=AsyncMock(return_value=True)),
+        ):
+            larger = DanmuFetchResult(
+                provider="mgtv",
+                comments=[DanmuComment(time_seconds=float(i), text=f"c{i}") for i in range(1, 7)],
+                source_id="1",
+            )
+            res2 = await committer.commit(library_file, version, larger, config, preserve_existing_on_refresh=True)
+
+        assert res2.preserved_existing is True
+        assert res2.duration_mismatch is True
+        assert xml_path.is_file()
+        assert count_xml_comments(xml_path) == 4
+        assert mark_artifact_mock_2.await_args.kwargs["status"] == LibraryFileArtifactStatus.succeeded
+        assert mark_artifact_mock_2.await_args.kwargs["last_error"] is None
+
+
+@pytest.mark.asyncio
+async def test_cancelled_refresh_of_existing_sidecar_marks_owned_action_failed() -> None:
+    service = DanmuApplicationService()
+    config = DanmuAddonConfig(enabled=True, directory_ids=["dir-1"], providers=["mgtv"])
+    media = _build_recent_tv_media()
+    now = time.time()
+
+    with TemporaryDirectory() as tmp_dir:
+        root = Path(tmp_dir)
+        video_path = root / "美顺与长生 - S01E05.mkv"
+        video_path.write_text("video")
+        xml_path = sidecar_path(video_path, "xml")
+        xml_path.write_text(build_xml([DanmuComment(time_seconds=1.0, text="c1")]))
+        library_file = _build_library_file(root, created_at=now - 1800)
+
+        mark_status_mock = AsyncMock()
+        with (
+            patch.object(service, "_resolve_generation_action", return_value=("act-cancel", True)),
+            patch("app.services.application.workflows.danmu.service.action_service.mark_running"),
+            patch("app.services.application.workflows.danmu.service.action_service.mark_failed") as mark_failed_mock,
+            patch("app.services.application.workflows.danmu.service.danmu_artifact_committer.mark_status", mark_status_mock),
+            patch(
+                "app.services.application.workflows.danmu.service.danmu_provider_service.fetch",
+                new=AsyncMock(side_effect=asyncio.CancelledError),
+            ),
+        ):
+            with pytest.raises(asyncio.CancelledError):
+                await service._generate_for_video(
+                    media,
+                    video_path,
+                    5,
+                    trigger=ActionTrigger.scheduler,
+                    event=None,
+                    config=config,
+                    library_file=library_file,
+                )
+
+        assert mark_status_mock.await_args_list[-1].args[3] == LibraryFileArtifactStatus.succeeded
+        mark_failed_mock.assert_called_once_with("act-cancel", error="cancelled")
