@@ -258,11 +258,13 @@ async def handle_set_subscription_state(arguments_json: str) -> str:
     )
     existing = await subscription_query_service.get_state(target)
     mode = resolve_view_subscription_mode(payload.media_id, existing)
+    next_active = payload.active if payload.active is not None else (existing.active if existing else False)
+    next_followed = payload.followed if payload.followed is not None else (existing.followed if existing else False)
     change = await subscription_command_service.set_subscription_state(
         target,
         SetSubscriptionStateCommand(
-            active=payload.active,
-            followed=payload.followed,
+            active=next_active,
+            followed=next_followed,
             subscription_mode=mode,
             upgrade_policy=resolve_upgrade_policy_for_mode(
                 payload.media_id,

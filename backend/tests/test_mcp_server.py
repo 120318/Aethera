@@ -373,3 +373,29 @@ def test_mcp_read_and_operate_tool_handlers(monkeypatch: pytest.MonkeyPatch) -> 
     ).json()
     assert gen_no_season["result"]["isError"] is True
     assert json.loads(gen_no_season["result"]["content"][0]["text"])["error"] == "backendErrors.seasonRequired"
+
+    # 11. set_subscription_state fills omitted boolean fields from existing state
+    set_state_mock = AsyncMock(
+        return_value=type("Change", (), {"view": sub_view.model_copy(update={"active": False, "followed": True})})()
+    )
+    with (
+        patch("app.services.application.workflows.mcp.handlers.subscription_query_service.get_state", new=AsyncMock(return_value=sub_view)),
+        patch("app.services.application.workflows.mcp.handlers.subscription_command_service.set_subscription_state", set_state_mock),
+    ):
+        sub_res = _rpc(
+            client,
+            {
+                "jsonrpc": "2.0",
+                "id": 22,
+                "method": "tools/call",
+                "params": {
+                    "name": "set_subscription_state",
+                    "arguments": {"media_id": "tmdb:tv:286160", "season_number": 1, "active": False},
+                },
+            },
+            token="operate-secret-token",
+        ).json()
+    assert sub_res["result"]["isError"] is False
+    sent_cmd = set_state_mock.await_args.args[1]
+    assert sent_cmd.active is False
+    assert sent_cmd.followed is True
