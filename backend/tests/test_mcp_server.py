@@ -11,7 +11,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.main import app
-from app.schemas.config import DanmuAddonConfig
+from app.schemas.config import BrowseSource, DanmuAddonConfig
 from app.schemas.domain.download import TaskContext, TaskData, TaskStatus
 from app.schemas.domain.media import MediaFullInfo
 from app.schemas.domain.media_types import MediaType
@@ -84,6 +84,25 @@ def test_mcp_auth_protocol_and_scope_enforcement(monkeypatch: pytest.MonkeyPatch
     ping_res = _rpc(client, {"jsonrpc": "2.0", "id": 2, "method": "ping"}, token="read-secret-token")
     assert ping_res.status_code == 200
     assert ping_res.json() == {"jsonrpc": "2.0", "id": 2, "result": {}}
+
+    # Batching (2025-03-26): mixed batch returns array; notification-only batch returns 202
+    batch_res = client.post(
+        "/mcp",
+        json=[
+            {"jsonrpc": "2.0", "id": 21, "method": "ping"},
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        ],
+        headers={"Authorization": "Bearer read-secret-token"},
+    )
+    assert batch_res.status_code == 200
+    assert batch_res.json() == [{"jsonrpc": "2.0", "id": 21, "result": {}}]
+
+    notif_batch_res = client.post(
+        "/mcp",
+        json=[{"jsonrpc": "2.0", "method": "notifications/initialized"}],
+        headers={"Authorization": "Bearer read-secret-token"},
+    )
+    assert notif_batch_res.status_code == 202
 
     # Read scope sees only read tools (with string media_id schema) and cannot call operate tools
     read_tools = _rpc(client, {"jsonrpc": "2.0", "id": 3, "method": "tools/list"}, token="read-secret-token").json()
@@ -330,3 +349,27 @@ def test_mcp_read_and_operate_tool_handlers(monkeypatch: pytest.MonkeyPatch) -> 
     called_statuses = list_tasks_mock.await_args.kwargs["status"]
     assert TaskStatus.COMPLETED not in called_statuses
     assert TaskStatus.DOWNLOADING in called_statuses
+
+    # 9. search_media forces TMDB source so results include canonical media_id
+    search_mock = AsyncMock(return_value=[])
+    with patch("app.services.application.workflows.mcp.handlers.media_service.search", search_mock):
+        _rpc(
+            client,
+            {"jsonrpc": "2.0", "id": 19, "method": "tools/call", "params": {"name": "search_media", "arguments": {"query": "Show"}}},
+            token="read-secret-token",
+        )
+    assert search_mock.await_args.kwargs["source"] == BrowseSource.tmdb
+
+    # 10. TV generate_danmu without season_number returns seasonRequired error
+    gen_no_season = _rpc(
+        client,
+        {
+            "jsonrpc": "2.0",
+            "id": 20,
+            "method": "tools/call",
+            "params": {"name": "generate_danmu", "arguments": {"media_id": "tmdb:tv:286160"}},
+        },
+        token="operate-secret-token",
+    ).json()
+    assert gen_no_season["result"]["isError"] is True
+    assert json.loads(gen_no_season["result"]["content"][0]["text"])["error"] == "backendErrors.seasonRequired"

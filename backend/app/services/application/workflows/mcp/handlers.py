@@ -4,6 +4,7 @@ import json
 
 from pydantic import BaseModel
 
+from app.schemas.config import BrowseSource
 from app.schemas.domain.action import ActionRecord
 from app.schemas.domain.download import TaskData, TaskStatus
 from app.schemas.domain.event import Event
@@ -109,6 +110,7 @@ async def handle_search_media(arguments_json: str) -> str:
         start=0,
         limit=payload.limit,
         year=payload.year,
+        source=BrowseSource.tmdb,
     )
     return _dump_list(results)
 
@@ -290,7 +292,10 @@ def _file_episode_numbers(library_file: LibraryFile) -> set[int]:
 
 async def handle_generate_danmu(arguments_json: str) -> str:
     payload = GenerateDanmuToolInput.model_validate_json(arguments_json)
-    files = await library_service.get_files_by_media(payload.media_id, season=payload.season_number)
+    if payload.media_id.media_type == MediaType.tv and payload.season_number is None:
+        raise InvalidRequestException("backendErrors.seasonRequired")
+    season = payload.season_number if payload.media_id.media_type == MediaType.tv else None
+    files = await library_service.get_files_by_media(payload.media_id, season=season)
     primary_files = [item for item in files if library_service.is_primary_file(item)]
     if payload.episode_numbers:
         wanted = set(payload.episode_numbers)

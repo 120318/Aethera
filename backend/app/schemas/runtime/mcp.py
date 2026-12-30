@@ -99,7 +99,7 @@ class RunSubscriptionToolInput(BaseModel):
 
 class GenerateDanmuToolInput(BaseModel):
     media_id: McpMediaId = Field(..., description="Canonical media ID string")
-    season_number: int | None = Field(default=None, gt=0, description="Optional season number filter for TV shows")
+    season_number: int | None = Field(default=None, gt=0, description="Season number (required for TV shows)")
     episode_numbers: list[int] | None = Field(
         default=None,
         description="Optional episode numbers to target (e.g. [7, 8]); omit to run for all files in the media/season",

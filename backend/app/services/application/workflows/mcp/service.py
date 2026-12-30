@@ -237,10 +237,25 @@ class McpApplicationService:
     async def handle_rpc_json(self, principal: McpPrincipal, raw_body: bytes) -> str | None:
         try:
             raw_text = raw_body.decode("utf-8")
-            json.loads(raw_text)
+            parsed_body = json.loads(raw_text)
         except (UnicodeDecodeError, json.JSONDecodeError):
             return self._error_response(None, -32700, "Parse error: invalid JSON")
 
+        if type(parsed_body) is list:
+            if not parsed_body:
+                return self._error_response(None, -32600, "Invalid Request: empty batch")
+            responses: list[str] = []
+            for item in parsed_body:
+                item_response = await self._handle_single_rpc(principal, json.dumps(item, ensure_ascii=False))
+                if item_response is not None:
+                    responses.append(item_response)
+            if not responses:
+                return None
+            return json.dumps([json.loads(resp) for resp in responses], ensure_ascii=False)
+
+        return await self._handle_single_rpc(principal, raw_text)
+
+    async def _handle_single_rpc(self, principal: McpPrincipal, raw_text: str) -> str | None:
         try:
             envelope = McpRpcEnvelope.model_validate_json(raw_text)
         except ValidationError as exc:
