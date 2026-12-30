@@ -10,7 +10,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.schemas.config import DanmuAddonConfig
-from app.schemas.domain.media import MediaFullInfo, SeasonDetails
+from app.schemas.domain.media import MediaFullInfo, MediaSeasonInfo
 from app.schemas.domain.media_types import MediaType
 from app.schemas.domain.vendor import Vendor
 from app.schemas.media_id import MediaID
@@ -304,8 +304,8 @@ async def test_source_resolver_uses_selected_season_year_and_skips_series_year_f
         media_type=MediaType.tv,
         vendors=[mgtv_hint],
         seasons=[
-            SeasonDetails(season_number=1, air_date="2022-05-01"),
-            SeasonDetails(season_number=2, air_date="2025-07-01"),
+            MediaSeasonInfo(season_number=1, air_date="2022-05-01"),
+            MediaSeasonInfo(season_number=2, air_date="2025-07-01"),
         ],
     )
     fallback_mock = AsyncMock(return_value=[])
@@ -324,7 +324,7 @@ async def test_source_resolver_uses_selected_season_year_and_skips_series_year_f
         year=2022,
         media_type=MediaType.tv,
         vendors=[mgtv_hint],
-        seasons=[SeasonDetails(season_number=1, air_date="2022-05-01")],
+        seasons=[MediaSeasonInfo(season_number=1, air_date="2022-05-01")],
     )
     fallback_mock_2 = AsyncMock(return_value=[])
     with (

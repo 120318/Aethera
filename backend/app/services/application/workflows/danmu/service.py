@@ -26,10 +26,16 @@ from app.services.audit.action_service import action_service
 from app.services.audit.workflow_event_emitters import emit_danmu_generate_event
 from app.services.config.settings_service import settings_service
 from app.services.application.workflows.danmu.artifact_commit import danmu_artifact_committer
-from app.services.application.workflows.danmu.backfill_policy import is_recently_watchable
+from app.services.application.workflows.danmu.backfill_policy import (
+    absolute_episode_number,
+    episode_number_for_file,
+    existing_refresh_comment_count,
+    is_recent_import_candidate,
+    season_number_for_file,
+    should_backfill_video,
+)
 from app.services.application.workflows.danmu.event_summary import emit_generation_summary
 from app.services.application.workflows.danmu.source_resolver import danmu_source_resolver
-from app.services.application.workflows.danmu.sidecar_outputs import danmu_output_conflicts, expected_sidecar_paths
 from app.services.domain.library.file_version import library_file_version
 from app.services.application.workflows.scoped_seasons import (
     event_season_number,
@@ -140,6 +146,31 @@ class DanmuApplicationService:
         from app.services.domain.library.service import library_service
 
         files = await library_service.list_files()
+        await self._run_scheduled_sweep(files, config)
+
+    async def run_fresh_refresh(self) -> None:
+        config = self.config()
+        if not config.enabled or not config.backfill_enabled or not config.directory_ids:
+            return
+
+        from app.services.domain.library.service import library_service
+
+        files = [
+            library_file
+            for library_file in await library_service.list_files()
+            if is_recent_import_candidate(library_file)
+        ]
+        if not files:
+            return
+        await self._run_scheduled_sweep(files, config)
+
+    async def _run_scheduled_sweep(
+        self,
+        files: list[LibraryFile],
+        config: DanmuAddonConfig,
+    ) -> None:
+        from app.services.domain.library.service import library_service
+
         artifacts_by_file_id: dict[str, list[LibraryFileArtifact]] = {}
         artifacts = await library_service.get_artifacts_by_file_ids([library_file.id for library_file in files])
         for artifact in artifacts:
@@ -173,17 +204,18 @@ class DanmuApplicationService:
                 artifacts=artifacts_by_file_id.get(library_file.id, []),
             ):
                 continue
-            outcomes_by_media.setdefault(media_key, []).append(
-                await self._generate_for_video(
-                    media,
-                    video_path,
-                    self._episode_number_for_file(library_file),
-                    trigger=ActionTrigger.scheduler,
-                    event=None,
-                    config=config,
-                    library_file=library_file,
-                )
+            had_existing_sidecars = existing_refresh_comment_count(video_path, config, ActionTrigger.scheduler) is not None
+            outcome = await self._generate_for_video(
+                media,
+                video_path,
+                episode_number_for_file(library_file),
+                trigger=ActionTrigger.scheduler,
+                event=None,
+                config=config,
+                library_file=library_file,
             )
+            if not had_existing_sidecars:
+                outcomes_by_media.setdefault(media_key, []).append(outcome)
         for media_key, outcomes in outcomes_by_media.items():
             media = media_cache[media_key]
             if media:
@@ -232,7 +264,7 @@ class DanmuApplicationService:
             outcome = await self._generate_for_video(
                 media,
                 video_path,
-                self._episode_number_for_file(library_file),
+                episode_number_for_file(library_file),
                 trigger=ActionTrigger.manual,
                 event=None,
                 config=config,
@@ -307,6 +339,7 @@ class DanmuApplicationService:
             action_service.mark_running(action_id, started_at=datetime.now())
         event_task_id = task_id or (event.task_id if event else None)
         initial_version = library_file_version(library_file)
+        existing_comment_count = existing_refresh_comment_count(video_path, config, trigger)
         try:
             await danmu_artifact_committer.mark_status(
                 library_file,
@@ -321,35 +354,36 @@ class DanmuApplicationService:
                         DanmuFetchInput(
                             media_type=media.media_type,
                             episode_number=episode_number,
-                            absolute_episode_number=self._absolute_episode_number(
+                            absolute_episode_number=absolute_episode_number(
                                 media,
-                                self._season_number_for_file(library_file),
+                                season_number_for_file(library_file),
                                 episode_number,
                             ),
                             episode_count=media.episodes_count,
                             title=media.title,
-                            season_number=self._season_number_for_file(library_file),
+                            season_number=season_number_for_file(library_file),
                         ),
                         config.providers,
                     )
+                    if existing_comment_count is not None and (not result or len(result.comments) <= existing_comment_count):
+                        return await self._preserve_existing_refresh(
+                            library_file, initial_version, config,
+                            video_path=video_path, episode_number=episode_number,
+                            action_id=action_id, owns_action=owns_action, task_id=event_task_id,
+                            reason="unchanged", provider=result.provider if result else None,
+                        )
                     if not result or not result.comments:
                         await danmu_artifact_committer.mark_status(
-                            library_file,
-                            initial_version,
-                            config,
-                            LibraryFileArtifactStatus.skipped,
-                            ignore_stale=True,
+                            library_file, initial_version, config,
+                            LibraryFileArtifactStatus.skipped, last_error="no_danmu", ignore_stale=True,
                         )
                         if owns_action:
                             action_service.mark_skipped(action_id, message_params={"reason": "no_danmu"})
                         logger.info("Danmu skipped: no comments returned path=%s", video_path)
                         return DanmuGenerationOutcome(
-                            status=ActionStatus.skipped,
-                            video_path=str(video_path),
-                            episode_number=episode_number,
-                            action_id=action_id,
-                            task_id=event_task_id,
-                            provider=result.provider if result else None,
+                            status=ActionStatus.skipped, video_path=str(video_path),
+                            episode_number=episode_number, action_id=action_id,
+                            task_id=event_task_id, provider=result.provider if result else None,
                         )
                     commit = await danmu_artifact_committer.commit(
                         library_file,
@@ -392,6 +426,12 @@ class DanmuApplicationService:
         except TimeoutError:
             error = f"danmu generation timed out after {DANMU_GENERATION_TIMEOUT_SECONDS} seconds"
             logger.warning("Danmu generation timed out: path=%s", video_path)
+            if existing_comment_count is not None:
+                return await self._preserve_existing_refresh(
+                    library_file, initial_version, config,
+                    video_path=video_path, episode_number=episode_number,
+                    action_id=action_id, owns_action=owns_action, task_id=event_task_id, reason="refresh_deferred",
+                )
             await danmu_artifact_committer.mark_status(
                 library_file,
                 initial_version,
@@ -412,6 +452,11 @@ class DanmuApplicationService:
             )
         except asyncio.CancelledError:
             logger.warning("Danmu generation cancelled: path=%s", video_path)
+            if existing_comment_count is not None:
+                await danmu_artifact_committer.mark_status(
+                    library_file, initial_version, config, LibraryFileArtifactStatus.succeeded, ignore_stale=True,
+                )
+                raise
             await danmu_artifact_committer.mark_status(
                 library_file,
                 initial_version,
@@ -436,6 +481,12 @@ class DanmuApplicationService:
             raise
         except Exception as exc:
             logger.exception("Danmu generation failed: path=%s", video_path)
+            if existing_comment_count is not None:
+                return await self._preserve_existing_refresh(
+                    library_file, initial_version, config,
+                    video_path=video_path, episode_number=episode_number,
+                    action_id=action_id, owns_action=owns_action, task_id=event_task_id, reason="refresh_deferred",
+                )
             await danmu_artifact_committer.mark_status(
                 library_file,
                 initial_version,
@@ -455,75 +506,33 @@ class DanmuApplicationService:
                 error=str(exc),
             )
 
-    def _should_backfill_video(
-        self,
-        media: MediaFullInfo,
-        library_file: LibraryFile,
-        video_path: Path,
-        config: DanmuAddonConfig,
-        *,
-        artifacts: list[LibraryFileArtifact] | None = None,
-    ) -> bool:
-        xml_path, *ass_paths = expected_sidecar_paths(video_path, config)
-        if danmu_output_conflicts(xml_path):
-            return False
-        expected_paths = [xml_path, *(path for path in ass_paths if not danmu_output_conflicts(path))]
-        if all(path.exists() for path in expected_paths):
-            return False
-        if self._has_skipped_artifacts_for_expected_paths(expected_paths, artifacts or []):
-            return False
-        return is_recently_watchable(media, library_file, config.backfill_recent_days)
-
-    def _has_skipped_artifacts_for_expected_paths(
-        self,
-        expected_paths: list[Path],
-        artifacts: list[LibraryFileArtifact],
-    ) -> bool:
-        artifacts_by_path = {artifact.expected_path: artifact for artifact in artifacts}
-        return all(
-            (artifact := artifacts_by_path.get(str(path))) is not None
-            and artifact.status == LibraryFileArtifactStatus.skipped
-            for path in expected_paths
+    @staticmethod
+    async def _preserve_existing_refresh(
+        library_file: LibraryFile, initial_version, config: DanmuAddonConfig, *,
+        video_path: Path, episode_number: int | None, action_id: str,
+        owns_action: bool, task_id: str | None, reason: str, provider: str | None = None,
+    ) -> DanmuGenerationOutcome:
+        await danmu_artifact_committer.mark_status(
+            library_file, initial_version, config, LibraryFileArtifactStatus.succeeded, ignore_stale=True,
+        )
+        if owns_action:
+            action_service.mark_skipped(action_id, message_params={"reason": reason})
+        return DanmuGenerationOutcome(
+            status=ActionStatus.skipped, video_path=str(video_path), episode_number=episode_number,
+            action_id=action_id, task_id=task_id, provider=provider,
         )
 
-
-    @staticmethod
-    def _episode_number_for_file(library_file: LibraryFile) -> int | None:
-        attrs = library_file.resource_attributes
-        episodes = list(attrs.episodes or []) if attrs else []
-        return int(episodes[0]) if len(episodes) == 1 else None
-
-    @staticmethod
-    def _season_number_for_file(library_file: LibraryFile) -> int | None:
-        attrs = library_file.resource_attributes
-        seasons = list(attrs.seasons or []) if attrs else []
-        return int(seasons[0]) if len(seasons) == 1 else None
-
-    @staticmethod
-    def _absolute_episode_number(media: MediaFullInfo, season_number: int | None, episode_number: int | None) -> int | None:
-        if not season_number or not episode_number or season_number <= 1:
-            return episode_number
-        previous_count = 0
-        for season in sorted(media.seasons, key=lambda item: int(item.season_number or 0)):
-            current_season = int(season.season_number or 0)
-            if current_season <= 0 or current_season >= season_number:
-                continue
-            count = season.episode_count_override or season.episode_count
-            if not count or int(count) <= 0:
-                return episode_number
-            previous_count += int(count)
-        return previous_count + int(episode_number) if previous_count else episode_number
+    def _should_backfill_video(
+        self, media: MediaFullInfo, library_file: LibraryFile, video_path: Path,
+        config: DanmuAddonConfig, *, artifacts: list[LibraryFileArtifact] | None = None,
+    ) -> bool:
+        return should_backfill_video(media, library_file, video_path, config, artifacts=artifacts)
 
     async def _refresh_media_server(self, media: MediaFullInfo, video_path: Path) -> None:
         try:
             await refresh_media_server(media, str(video_path))
         except Exception as exc:
-            logger.warning(
-                "Danmu media server refresh failed: media=%s path=%s error=%s",
-                media.media_id,
-                video_path,
-                exc,
-            )
+            logger.warning("Danmu media server refresh failed: media=%s path=%s error=%s", media.media_id, video_path, exc)
 
     def _resolve_generation_action(
         self,
