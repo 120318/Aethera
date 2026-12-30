@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema
+from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema, field_validator
 
 from app.schemas.domain.action import ActionStatus
 from app.schemas.domain.download import TaskStatus
@@ -153,11 +153,18 @@ class McpInitializeResult(BaseModel):
 
 
 class McpArtifactStatusItem(BaseModel):
-    artifact_type: LibraryFileArtifactType
+    artifact_type: str
     status: LibraryFileArtifactStatus
     last_error: str | None = None
     updated_at: float | None = None
     expected_path: str
+
+    @field_validator("artifact_type", mode="before")
+    @classmethod
+    def _normalize_artifact_type(cls, value: LibraryFileArtifactType | str) -> str:
+        if type(value) is LibraryFileArtifactType:
+            return value.value
+        return str(value)
 
 
 class McpLibraryFileStatusItem(BaseModel):

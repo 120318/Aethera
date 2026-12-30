@@ -171,6 +171,15 @@ def test_mcp_read_and_operate_tool_handlers(monkeypatch: pytest.MonkeyPatch) -> 
         created_at=1798625137.0,
         updated_at=1798626763.0,
     )
+    art_sub = LibraryFileArtifact(
+        id="art-sub",
+        library_file_id="file-e08",
+        artifact_type="subtitle",
+        expected_path="/data/library/tv/Show/Season 01/Show - S01E08.zh.srt",
+        status=LibraryFileArtifactStatus.succeeded,
+        created_at=1798625137.0,
+        updated_at=1798626764.0,
+    )
     sub_view = MediaSubscriptionStateView(
         media_id=media_id,
         season_number=1,
@@ -182,7 +191,7 @@ def test_mcp_read_and_operate_tool_handlers(monkeypatch: pytest.MonkeyPatch) -> 
         patch("app.services.application.workflows.mcp.handlers.subscription_query_service.get_current", new=AsyncMock(return_value=sub_view)),
         patch("app.services.application.workflows.mcp.handlers.library_service.get_files_by_media", new=AsyncMock(return_value=[file_e08])),
         patch("app.services.application.workflows.mcp.handlers.library_service.is_primary_file", return_value=True),
-        patch("app.services.application.workflows.mcp.handlers.library_service.get_artifacts_by_file_ids", new=AsyncMock(return_value=[art_e08])),
+        patch("app.services.application.workflows.mcp.handlers.library_service.get_artifacts_by_file_ids", new=AsyncMock(return_value=[art_e08, art_sub])),
         patch("app.services.application.workflows.mcp.handlers.library_service.build_file_exists_map", return_value={"file-e08": True}),
         patch("app.services.application.workflows.mcp.handlers.download_service.list_media_tasks_for_overview", new=AsyncMock(return_value=[])),
     ):
@@ -285,9 +294,11 @@ def test_mcp_read_and_operate_tool_handlers(monkeypatch: pytest.MonkeyPatch) -> 
     assert missing_season["result"]["isError"] is True
     assert json.loads(missing_season["result"]["content"][0]["text"])["error"] == "backendErrors.seasonRequired"
 
-    # 7. Enum values serialized cleanly (not 'LibraryFileArtifactStatus.skipped')
+    # 7. Enum values and string artifact types (such as 'subtitle') serialized cleanly
     assert status_data["files"][0]["artifacts"][0]["artifact_type"] == "danmu_xml"
     assert status_data["files"][0]["artifacts"][0]["status"] == "skipped"
+    assert status_data["files"][0]["artifacts"][1]["artifact_type"] == "subtitle"
+    assert status_data["files"][0]["artifacts"][1]["status"] == "succeeded"
 
     # 8. list_active_tasks filters active statuses and filters season_number before applying limit
     media_info = MediaFullInfo(media_id=media_id, title="Show", year=2026, media_type=MediaType.tv)

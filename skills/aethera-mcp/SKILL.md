@@ -44,7 +44,8 @@ Always diagnose with read-only tools before running write tools:
 ## Connecting to Aethera MCP
 
 - **Direct Streamable HTTP MCP client**:
-  - URL: `http://<aethera-host>:8000/mcp`
+  - URL: `http://<aethera-host>:<port>/mcp`
+    - Default ports: release `compose.yaml` maps host `8173` -> container `3001`; development `docker-compose.dev.yml` maps host `8001` -> container `3001`; container-internal service address uses port `3001`.
   - Header: `Authorization: Bearer <AETHERA_MCP_OPERATE_TOKEN>`
 - **Via OpenViking MCP proxy**:
   - Register the internal Aethera `/mcp` URL and Bearer token inside OpenViking so external clients (ChatGPT, Claude, Codex, Antigravity) reach Aethera through a single authenticated OpenViking gateway without exposing Aethera directly to the public internet.
