@@ -2,6 +2,7 @@ import asyncio
 import logging
 from datetime import datetime
 from pathlib import Path
+import time
 
 from app.core.action_context import action_context, get_current_action_id
 from app.schemas.config import DanmuAddonConfig
@@ -53,6 +54,9 @@ DANMU_GENERATION_TIMEOUT_SECONDS = 900
 
 
 class DanmuApplicationService:
+    def __init__(self) -> None:
+        self._last_full_backfill_at: float | None = None
+
     @staticmethod
     def _require_enabled(config: DanmuAddonConfig) -> None:
         if not config.enabled or not config.directory_ids:
@@ -145,24 +149,21 @@ class DanmuApplicationService:
 
         from app.services.domain.library.service import library_service
 
-        files = await library_service.list_files()
-        await self._run_scheduled_sweep(files, config)
-
-    async def run_fresh_refresh(self) -> None:
-        config = self.config()
-        if not config.enabled or not config.backfill_enabled or not config.directory_ids:
-            return
-
-        from app.services.domain.library.service import library_service
-
-        files = [
-            library_file
-            for library_file in await library_service.list_files()
-            if is_recent_import_candidate(library_file)
-        ]
-        if not files:
-            return
-        await self._run_scheduled_sweep(files, config)
+        all_files = await library_service.list_files()
+        now = time.monotonic()
+        run_full_sweep = (
+            self._last_full_backfill_at is None
+            or (now - self._last_full_backfill_at) >= config.backfill_interval_seconds
+        )
+        files = (
+            all_files
+            if run_full_sweep
+            else [library_file for library_file in all_files if is_recent_import_candidate(library_file)]
+        )
+        if files:
+            await self._run_scheduled_sweep(files, config)
+        if run_full_sweep:
+            self._last_full_backfill_at = time.monotonic()
 
     async def _run_scheduled_sweep(
         self,

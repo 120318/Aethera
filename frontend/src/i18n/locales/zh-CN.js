@@ -732,7 +732,6 @@ export default {
       cleanupExpiredSessions: '系统过期数据清理',
       mediaServerSyncMetadataIncrementalSync: '媒体库元数据增量同步',
       danmuBackfill: '弹幕定时补齐',
-      danmuFreshRefresh: '新集弹幕刷新',
     },
     descriptions: {
       syncActiveDownloads: '轮询下载器里的活跃任务，同步下载进度和状态变化，确保任务列表里的进行中状态是最新的。',
@@ -746,7 +745,6 @@ export default {
       cleanupExpiredSessions: '清理过期登录会话、历史日志、运行缓存和 torrent 文件缓存，避免无效数据长期堆积。',
       mediaServerSyncMetadataIncrementalSync: '增量同步媒体服务器中的元数据变化，让库内展示尽量跟上外部媒体服务器的最新状态。',
       danmuBackfill: '扫描弹幕绑定目录内的入库视频，补齐缺失弹幕，并持续刷新近期可播内容的旁挂弹幕。',
-      danmuFreshRefresh: '每 15 分钟检查近 48 小时内新入库的可播视频，在弹幕数量增长时静默更新旁挂弹幕。',
     },
   },
   calendar: {

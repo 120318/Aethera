@@ -48,7 +48,6 @@ export const ACTION_NAME_LABELS = {
   cleanup_expired_sessions: 'scheduler.jobs.cleanupExpiredSessions',
   'media_server_sync.metadata_incremental_sync': 'scheduler.jobs.mediaServerSyncMetadataIncrementalSync',
   'danmu.backfill': 'scheduler.jobs.danmuBackfill',
-  'danmu.fresh_refresh': 'scheduler.jobs.danmuFreshRefresh',
 }
 
 export function resolveActionKindLabel(kind) {

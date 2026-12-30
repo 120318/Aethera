@@ -86,9 +86,15 @@ def test_fresh_episode_with_existing_xml_is_selected_after_cooldown_and_stopped_
 
 
 @pytest.mark.asyncio
-async def test_run_fresh_refresh_filters_recent_imports_and_suppresses_duplicate_notifications() -> None:
+async def test_run_backfill_tiers_full_and_fresh_sweeps_and_suppresses_duplicate_notifications() -> None:
     service = DanmuApplicationService()
-    config = DanmuAddonConfig(enabled=True, directory_ids=["dir-1"], backfill_enabled=True, providers=["mgtv"])
+    config = DanmuAddonConfig(
+        enabled=True,
+        directory_ids=["dir-1"],
+        backfill_enabled=True,
+        backfill_interval_seconds=21600,
+        providers=["mgtv"],
+    )
     media = _build_recent_tv_media()
     now = time.time()
 
@@ -103,6 +109,7 @@ async def test_run_fresh_refresh_filters_recent_imports_and_suppresses_duplicate
 
         old_video = root / "美顺与长生 - S01E01.mkv"
         old_video.write_text("video")
+        sidecar_path(old_video, "xml").write_text(build_xml([DanmuComment(time_seconds=1.0, text="settled")]))
 
         fresh_file = _build_library_file(root, created_at=now - 1800)
         old_file = LibraryFile(
@@ -126,14 +133,17 @@ async def test_run_fresh_refresh_filters_recent_imports_and_suppresses_duplicate
             )
         )
         emit_summary_mock = AsyncMock()
-        queried_file_ids: list[str] = []
+        queried_batches: list[list[str]] = []
 
         async def _fake_get_artifacts(file_ids: list[str]) -> list[LibraryFileArtifact]:
-            queried_file_ids.extend(file_ids)
+            queried_batches.append(list(file_ids))
             return []
+
+        monotonic_now = [1000.0]
 
         with (
             patch.object(service, "config", return_value=config),
+            patch("app.services.application.workflows.danmu.service.time.monotonic", side_effect=lambda: monotonic_now[0]),
             patch("app.services.domain.library.service.library_service.list_files", new=AsyncMock(return_value=[fresh_file, old_file])),
             patch("app.services.domain.library.service.library_service.is_primary_file", return_value=True),
             patch("app.services.domain.library.service.library_service.get_artifacts_by_file_ids", side_effect=_fake_get_artifacts),
@@ -142,11 +152,16 @@ async def test_run_fresh_refresh_filters_recent_imports_and_suppresses_duplicate
             patch.object(service, "_generate_for_video", generate_mock),
             patch("app.services.application.workflows.danmu.service.emit_generation_summary", emit_summary_mock),
         ):
-            await service.run_fresh_refresh()
+            # Tick 1 (startup): full sweep queries both fresh and old files
+            await service.run_backfill()
+            # Tick 2 (+15 min): fresh-only sweep skips old file in memory
+            monotonic_now[0] += 900.0
+            await service.run_backfill()
+            # Tick 3 (+6h): full sweep runs again
+            monotonic_now[0] += 21600.0
+            await service.run_backfill()
 
-        # Only the recent import was queried/probed and refreshed; old file was skipped in memory
-        assert queried_file_ids == ["file-e05"]
-        generate_mock.assert_awaited_once()
+        assert queried_batches == [["file-e05", "file-e01"], ["file-e05"], ["file-e05", "file-e01"]]
         # Silent incremental refresh of existing sidecar does not emit duplicate summary notifications
         emit_summary_mock.assert_not_called()
 

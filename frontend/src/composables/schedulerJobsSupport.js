@@ -13,7 +13,6 @@ export const schedulerJobNameLabels = {
   cleanup_expired_sessions: 'scheduler.jobs.cleanupExpiredSessions',
   'media_server_sync.metadata_incremental_sync': 'scheduler.jobs.mediaServerSyncMetadataIncrementalSync',
   'danmu.backfill': 'scheduler.jobs.danmuBackfill',
-  'danmu.fresh_refresh': 'scheduler.jobs.danmuFreshRefresh',
 }
 
 export const schedulerJobDescriptions = {
@@ -28,7 +27,6 @@ export const schedulerJobDescriptions = {
   cleanup_expired_sessions: 'scheduler.descriptions.cleanupExpiredSessions',
   'media_server_sync.metadata_incremental_sync': 'scheduler.descriptions.mediaServerSyncMetadataIncrementalSync',
   'danmu.backfill': 'scheduler.descriptions.danmuBackfill',
-  'danmu.fresh_refresh': 'scheduler.descriptions.danmuFreshRefresh',
 }
 
 export function formatSchedulerJobName(job) {

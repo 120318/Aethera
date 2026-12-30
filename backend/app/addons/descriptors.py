@@ -122,17 +122,9 @@ def _danmu_jobs() -> list[AddonJobSpec]:
             id="danmu.backfill",
             name="Danmu Backfill",
             trigger="interval",
-            interval_seconds=config.backfill_interval_seconds,
+            interval_seconds=min(config.backfill_interval_seconds, FRESH_DANMU_REFRESH_INTERVAL_SECONDS),
             max_instances=1,
             handler=danmu_application_service.run_backfill,
-        ),
-        AddonJobSpec(
-            id="danmu.fresh_refresh",
-            name="Danmu Fresh Refresh",
-            trigger="interval",
-            interval_seconds=FRESH_DANMU_REFRESH_INTERVAL_SECONDS,
-            max_instances=1,
-            handler=danmu_application_service.run_fresh_refresh,
         ),
     ]
 

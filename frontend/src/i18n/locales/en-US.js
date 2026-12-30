@@ -731,7 +731,6 @@ export default {
       cleanupExpiredSessions: 'System expired data cleanup',
       mediaServerSyncMetadataIncrementalSync: 'Media library metadata incremental sync',
       danmuBackfill: 'Danmu backfill',
-      danmuFreshRefresh: 'Fresh danmu refresh',
     },
     descriptions: {
       syncActiveDownloads: 'Poll active downloader tasks and sync download progress and status changes so in-progress task states stay current.',
@@ -745,7 +744,6 @@ export default {
       cleanupExpiredSessions: 'Clean expired login sessions, historical logs, runtime caches, and torrent file caches to avoid stale data buildup.',
       mediaServerSyncMetadataIncrementalSync: 'Incrementally sync metadata changes from media servers so library display stays close to the external server state.',
       danmuBackfill: 'Scan imported videos in danmu-bound directories, fill missing danmu, and keep sidecar danmu fresh for recently available content.',
-      danmuFreshRefresh: 'Check videos imported within the last 48 hours every 15 minutes and silently update sidecar danmu when more comments become available.',
     },
   },
   calendar: {
