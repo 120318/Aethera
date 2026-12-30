@@ -12,6 +12,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.main import app
 from app.schemas.config import DanmuAddonConfig
+from app.schemas.domain.download import TaskContext, TaskData, TaskStatus
+from app.schemas.domain.media import MediaFullInfo
+from app.schemas.domain.media_types import MediaType
 from app.schemas.domain.library import (
     LibraryFile,
     LibraryFileArtifact,
@@ -216,7 +219,7 @@ def test_mcp_read_and_operate_tool_handlers(monkeypatch: pytest.MonkeyPatch) -> 
     assert json.loads(trig_res["result"]["content"][0]["text"]) == {"job_id": "danmu.backfill", "triggered": True}
     trigger_mock.assert_awaited_once_with("danmu.backfill")
 
-    # 5. Unknown method -> -32601, invalid tool arguments -> -32602
+    # 5. Unknown method -> -32601, invalid tool arguments -> -32602, missing jsonrpc -> -32600
     unknown_res = _rpc(client, {"jsonrpc": "2.0", "id": 14, "method": "foo/bar"}, token="read-secret-token").json()
     assert unknown_res["error"]["code"] == -32601
 
@@ -226,3 +229,86 @@ def test_mcp_read_and_operate_tool_handlers(monkeypatch: pytest.MonkeyPatch) -> 
         token="read-secret-token",
     ).json()
     assert bad_args["error"]["code"] == -32602
+
+    bad_envelope = _rpc(client, {"id": 16, "method": "ping"}, token="read-secret-token").json()
+    assert bad_envelope["error"]["code"] == -32600
+
+    # 6. TV get_media_status without season_number returns error instead of silently defaulting to season 1
+    missing_season = _rpc(
+        client,
+        {
+            "jsonrpc": "2.0",
+            "id": 17,
+            "method": "tools/call",
+            "params": {"name": "get_media_status", "arguments": {"media_id": "tmdb:tv:286160"}},
+        },
+        token="read-secret-token",
+    ).json()
+    assert missing_season["result"]["isError"] is True
+    assert json.loads(missing_season["result"]["content"][0]["text"])["error"] == "backendErrors.seasonRequired"
+
+    # 7. Enum values serialized cleanly (not 'LibraryFileArtifactStatus.skipped')
+    assert status_data["files"][0]["artifacts"][0]["artifact_type"] == "danmu_xml"
+    assert status_data["files"][0]["artifacts"][0]["status"] == "skipped"
+
+    # 8. list_active_tasks filters active statuses and filters season_number before applying limit
+    media_info = MediaFullInfo(media_id=media_id, title="Show", year=2026, media_type=MediaType.tv)
+    task_s1 = TaskData(
+        id="task-s1",
+        media_id=media_id,
+        torrent_hash="hash-s1",
+        status=TaskStatus.DOWNLOADING,
+        progress=0.5,
+        context=TaskContext(
+            download_url="https://example.com/s1.torrent",
+            media=media_info,
+            directory_id="dir-1",
+            title="Show S01",
+            resource_title="Show S01E01",
+            season=1,
+        ),
+    )
+    task_s2 = TaskData(
+        id="task-s2",
+        media_id=media_id,
+        torrent_hash="hash-s2",
+        status=TaskStatus.TRANSFERRING,
+        progress=1.0,
+        context=TaskContext(
+            download_url="https://example.com/s2.torrent",
+            media=media_info,
+            directory_id="dir-1",
+            title="Show S02",
+            resource_title="Show S02E01",
+            season=2,
+        ),
+    )
+    list_tasks_mock = AsyncMock(return_value=[task_s1, task_s2])
+    with (
+        patch("app.services.application.workflows.mcp.handlers.download_service.list_media_tasks_for_overview", list_tasks_mock),
+        patch(
+            "app.services.application.workflows.mcp.handlers.download_service.resolve_task_episode_coverage",
+            side_effect=lambda task: (1 if task.id == "task-s1" else 2, [1]),
+        ),
+    ):
+        tasks_res = _rpc(
+            client,
+            {
+                "jsonrpc": "2.0",
+                "id": 18,
+                "method": "tools/call",
+                "params": {
+                    "name": "list_active_tasks",
+                    "arguments": {"media_id": "tmdb:tv:286160", "season_number": 2, "limit": 1},
+                },
+            },
+            token="read-secret-token",
+        ).json()
+    tasks_data = json.loads(tasks_res["result"]["content"][0]["text"])
+    assert len(tasks_data) == 1
+    assert tasks_data[0]["task_id"] == "task-s2"
+    assert tasks_data[0]["season_number"] == 2
+    assert tasks_data[0]["status"] == "transferring"
+    called_statuses = list_tasks_mock.await_args.kwargs["status"]
+    assert TaskStatus.COMPLETED not in called_statuses
+    assert TaskStatus.DOWNLOADING in called_statuses

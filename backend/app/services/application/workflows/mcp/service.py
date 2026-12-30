@@ -15,9 +15,12 @@ from app.schemas.runtime.mcp import (
     ListActiveTasksToolInput,
     ListRecentActionsToolInput,
     ListRecentEventsToolInput,
+    McpInitializeParams,
     McpInitializeResult,
+    McpRpcEnvelope,
     McpTextContent,
     McpToolAnnotations,
+    McpToolCallParams,
     McpToolCallResult,
     MediaStatusToolInput,
     RunSubscriptionToolInput,
@@ -233,62 +236,57 @@ class McpApplicationService:
 
     async def handle_rpc_json(self, principal: McpPrincipal, raw_body: bytes) -> str | None:
         try:
-            message_mapping = json.loads(raw_body.decode("utf-8"))
+            raw_text = raw_body.decode("utf-8")
+            json.loads(raw_text)
         except (UnicodeDecodeError, json.JSONDecodeError):
             return self._error_response(None, -32700, "Parse error: invalid JSON")
 
-        if type(message_mapping) is not dict:
-            return self._error_response(None, -32600, "Invalid Request: expected JSON map")
-
-        raw_id = message_mapping["id"] if "id" in message_mapping else None
-        method = message_mapping["method"] if "method" in message_mapping else None
-        if type(method) is not str or not method:
-            return self._error_response(raw_id, -32600, "Invalid Request: missing method")
+        try:
+            envelope = McpRpcEnvelope.model_validate_json(raw_text)
+        except ValidationError as exc:
+            return self._error_response(None, -32600, f"Invalid Request: {exc}")
 
         # JSON-RPC notifications have no id and expect HTTP 202 with empty body.
-        if "id" not in message_mapping or method.startswith("notifications/"):
+        if "id" not in envelope.model_fields_set or envelope.method.startswith("notifications/"):
             return None
 
-        params_mapping = message_mapping["params"] if "params" in message_mapping else None
-        if params_mapping is None:
-            params_mapping = {}
-        if type(params_mapping) is not dict:
-            return self._error_response(raw_id, -32602, "Invalid params: expected JSON map")
+        raw_id = envelope.id
+        params_map = envelope.params or {}
 
-        if method == "initialize":
-            requested_version = params_mapping["protocolVersion"] if "protocolVersion" in params_mapping else None
+        if envelope.method == "initialize":
+            try:
+                init_params = McpInitializeParams.model_validate(params_map)
+            except ValidationError as exc:
+                return self._error_response(raw_id, -32602, f"Invalid params: {exc}")
+            requested_version = init_params.protocolVersion
             negotiated = (
                 requested_version
-                if type(requested_version) is str and requested_version in SUPPORTED_PROTOCOL_VERSIONS
+                if requested_version in SUPPORTED_PROTOCOL_VERSIONS
                 else DEFAULT_PROTOCOL_VERSION
             )
             return self._success_response(raw_id, McpInitializeResult(protocolVersion=negotiated).model_dump_json())
 
-        if method == "ping":
+        if envelope.method == "ping":
             return self._success_response(raw_id, "{}")
 
-        if method == "tools/list":
+        if envelope.method == "tools/list":
             return self._success_response(raw_id, self._list_tools_json(principal))
 
-        if method == "tools/call":
-            tool_name = params_mapping["name"] if "name" in params_mapping else None
-            if type(tool_name) is not str or not tool_name:
-                return self._error_response(raw_id, -32602, "Invalid params: missing tool name")
-            arguments = params_mapping["arguments"] if "arguments" in params_mapping else None
-            if arguments is None:
-                arguments = {}
-            if type(arguments) is not dict:
-                return self._error_response(raw_id, -32602, "Invalid params: arguments must be a JSON map")
+        if envelope.method == "tools/call":
+            try:
+                call_params = McpToolCallParams.model_validate(params_map)
+            except ValidationError as exc:
+                return self._error_response(raw_id, -32602, f"Invalid params: {exc}")
             err_code, payload_json = await self._call_tool(
                 principal,
-                tool_name,
-                json.dumps(arguments, ensure_ascii=False),
+                call_params.name,
+                json.dumps(call_params.arguments, ensure_ascii=False),
             )
             if err_code is not None:
                 return self._error_response(raw_id, err_code, payload_json)
             return self._success_response(raw_id, payload_json)
 
-        return self._error_response(raw_id, -32601, f"Method not found: {method}")
+        return self._error_response(raw_id, -32601, f"Method not found: {envelope.method}")
 
 
 mcp_application_service = McpApplicationService()

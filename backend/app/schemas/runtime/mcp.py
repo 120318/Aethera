@@ -1,10 +1,33 @@
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.domain.action import ActionStatus
+from app.schemas.domain.download import TaskStatus
+from app.schemas.domain.library import LibraryFileArtifactStatus, LibraryFileArtifactType
 from app.schemas.domain.media_types import MediaType
 from app.schemas.media_id import MediaID
+
+McpToolArgValue = str | int | float | bool | list[int] | list[str] | None
+
+
+class McpInitializeParams(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    protocolVersion: str | None = None
+
+
+class McpToolCallParams(BaseModel):
+    name: str = Field(..., min_length=1)
+    arguments: dict[str, McpToolArgValue] = Field(default_factory=dict)
+
+
+class McpRpcEnvelope(BaseModel):
+    jsonrpc: Literal["2.0"]
+    id: int | str | None = None
+    method: str = Field(..., min_length=1)
+    params: dict[str, McpToolArgValue | dict[str, McpToolArgValue]] | None = None
 
 
 class SearchMediaToolInput(BaseModel):
@@ -16,7 +39,7 @@ class SearchMediaToolInput(BaseModel):
 
 class MediaStatusToolInput(BaseModel):
     media_id: MediaID = Field(..., description="Canonical media ID (movie or TV series)")
-    season_number: int | None = Field(default=None, gt=0, description="Season number (recommended for TV shows)")
+    season_number: int | None = Field(default=None, gt=0, description="Season number (required for TV shows)")
 
 
 class EmptyToolInput(BaseModel):
@@ -111,8 +134,8 @@ class McpInitializeResult(BaseModel):
 
 
 class McpArtifactStatusItem(BaseModel):
-    artifact_type: str
-    status: str
+    artifact_type: LibraryFileArtifactType
+    status: LibraryFileArtifactStatus
     last_error: str | None = None
     updated_at: float | None = None
     expected_path: str
@@ -133,7 +156,7 @@ class McpTaskSummaryItem(BaseModel):
     media_id: str
     season_number: int | None = None
     title: str
-    status: str
+    status: TaskStatus
     progress: float
     error_key: str | None = None
     updated_at: str

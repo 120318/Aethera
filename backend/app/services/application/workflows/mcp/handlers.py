@@ -5,6 +5,7 @@ import json
 from pydantic import BaseModel
 
 from app.schemas.domain.action import ActionRecord
+from app.schemas.domain.download import TaskData, TaskStatus
 from app.schemas.domain.event import Event
 from app.schemas.domain.library import LibraryFileArtifact
 from app.schemas.domain.media import MediaTarget
@@ -61,6 +62,45 @@ def _dump_list(items: list[BaseModel]) -> str:
     return json.dumps([item.model_dump(mode="json", exclude_none=True) for item in items], ensure_ascii=False)
 
 
+ACTIVE_TASK_STATUSES: list[TaskStatus] = [
+    TaskStatus.PENDING,
+    TaskStatus.DOWNLOADING,
+    TaskStatus.PAUSED,
+    TaskStatus.ERROR,
+    TaskStatus.FINISHED,
+    TaskStatus.TRANSFERRING,
+    TaskStatus.MIGRATING,
+]
+
+
+def _summarize_tasks(
+    tasks: list[TaskData],
+    *,
+    season_number: int | None = None,
+    limit: int = 20,
+) -> list[McpTaskSummaryItem]:
+    items: list[McpTaskSummaryItem] = []
+    for task in tasks:
+        task_season, _episodes = download_service.resolve_task_episode_coverage(task)
+        if season_number is not None and task_season != season_number:
+            continue
+        items.append(
+            McpTaskSummaryItem(
+                task_id=task.id,
+                media_id=str(task.media_id),
+                season_number=task_season,
+                title=task.context.resource_title or task.context.title or task.id,
+                status=task.status,
+                progress=task.progress,
+                error_key=task.error_key,
+                updated_at=task.updated_at.isoformat(),
+            )
+        )
+        if len(items) >= limit:
+            break
+    return items
+
+
 async def handle_search_media(arguments_json: str) -> str:
     payload = SearchMediaToolInput.model_validate_json(arguments_json)
     results = await media_service.search(
@@ -75,10 +115,10 @@ async def handle_search_media(arguments_json: str) -> str:
 
 async def handle_get_media_status(arguments_json: str) -> str:
     payload = MediaStatusToolInput.model_validate_json(arguments_json)
-    season = payload.season_number
-    if payload.media_id.media_type == MediaType.tv and season is None:
-        season = 1
-    target = MediaTarget(media_id=payload.media_id, season_number=season if payload.media_id.media_type == MediaType.tv else None)
+    if payload.media_id.media_type == MediaType.tv and payload.season_number is None:
+        raise InvalidRequestException("backendErrors.seasonRequired")
+    season = payload.season_number if payload.media_id.media_type == MediaType.tv else None
+    target = MediaTarget(media_id=payload.media_id, season_number=season)
     sub_view = await subscription_query_service.get_current(target)
 
     files = await library_service.get_files_by_media(payload.media_id, season=target.season_number)
@@ -93,8 +133,8 @@ async def handle_get_media_status(arguments_json: str) -> str:
     for item in primary_files:
         file_artifacts = [
             McpArtifactStatusItem(
-                artifact_type=str(art.artifact_type),
-                status=str(art.status),
+                artifact_type=art.artifact_type,
+                status=art.status,
                 last_error=art.last_error,
                 updated_at=art.updated_at,
                 expected_path=art.expected_path,
@@ -114,18 +154,7 @@ async def handle_get_media_status(arguments_json: str) -> str:
         )
 
     tasks = await download_service.list_media_tasks_for_overview(media_id=payload.media_id)
-    task_items = [
-        McpTaskSummaryItem(
-            task_id=task.id,
-            media_id=str(task.media_id),
-            title=task.context.resource_title or task.context.title or task.id,
-            status=str(task.status),
-            progress=task.progress,
-            error_key=task.error_key,
-            updated_at=task.updated_at.isoformat(),
-        )
-        for task in tasks[:20]
-    ]
+    task_items = _summarize_tasks(tasks, season_number=target.season_number, limit=20)
 
     result = McpMediaStatusResult(
         media_id=str(payload.media_id),
@@ -160,19 +189,11 @@ async def handle_list_subscriptions(arguments_json: str) -> str:
 
 async def handle_list_active_tasks(arguments_json: str) -> str:
     payload = ListActiveTasksToolInput.model_validate_json(arguments_json)
-    tasks = await download_service.list_media_tasks_for_overview(media_id=payload.media_id)
-    items = [
-        McpTaskSummaryItem(
-            task_id=task.id,
-            media_id=str(task.media_id),
-            title=task.context.resource_title or task.context.title or task.id,
-            status=str(task.status),
-            progress=task.progress,
-            error_key=task.error_key,
-            updated_at=task.updated_at.isoformat(),
-        )
-        for task in tasks[: payload.limit]
-    ]
+    tasks = await download_service.list_media_tasks_for_overview(
+        status=ACTIVE_TASK_STATUSES,
+        media_id=payload.media_id,
+    )
+    items = _summarize_tasks(tasks, season_number=payload.season_number, limit=payload.limit)
     return _dump_list(items)
 
 

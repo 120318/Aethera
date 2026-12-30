@@ -31,13 +31,3 @@ async def mcp_post(request: Request) -> Response:
     if response_json is None:
         return Response(status_code=202)
     return Response(content=response_json, status_code=200, media_type="application/json")
-
-
-@router.get("/mcp")
-async def mcp_get() -> Response:
-    return Response(status_code=405, headers={"Allow": "POST, DELETE"})
-
-
-@router.delete("/mcp")
-async def mcp_delete() -> Response:
-    return Response(status_code=204)
