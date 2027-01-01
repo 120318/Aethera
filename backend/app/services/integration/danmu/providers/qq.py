@@ -12,6 +12,7 @@ from app.schemas.domain.media_types import MediaType
 from app.services.integration.danmu.base import BaseDanmuProvider
 from app.services.integration.danmu.episode_matching import danmu_episode_matcher
 from app.services.integration.danmu.models import DanmuEpisodeCandidate, DanmuEpisodeMatch, DanmuFetchInput, DanmuFetchResult
+from app.services.integration.danmu.providers.qq_search import matches_qq_platform_hint, search_qq_vendor
 from app.services.integration.danmu.utils import first_query_value, parse_qq_json, parse_query_from_deeplink, vendor_text
 from app.utils.title_parser import parse_tv_title
 
@@ -27,8 +28,30 @@ class QQDanmuProvider(BaseDanmuProvider):
     _vector_page_url = "https://pbaccess.video.qq.com/trpc.vector_layout.page_view.PageService/getPage"
 
     def supports(self, vendor: Vendor) -> bool:
-        text = " ".join([vendor_text(vendor.id), vendor_text(vendor.name), vendor_text(vendor.url)])
-        return "qq" in text or "tencent" in text or "腾讯" in text
+        return self.matches_platform_hint(vendor.id, vendor.name, vendor.url)
+
+    @staticmethod
+    def matches_platform_hint(
+        vendor_id: str | None,
+        vendor_name: str | None,
+        vendor_url: str | None,
+    ) -> bool:
+        return matches_qq_platform_hint(vendor_id, vendor_name, vendor_url)
+
+    async def search_vendor(
+        self,
+        *,
+        title: str,
+        year: int | None,
+        media_type: MediaType | None,
+        season_number: int | None,
+    ) -> Vendor | None:
+        return await search_qq_vendor(
+            title=title,
+            year=year,
+            media_type=media_type,
+            season_number=season_number,
+        )
 
     def can_fetch(self, vendor: Vendor) -> bool:
         cid, _ = self._extract_ids(vendor)
@@ -42,7 +65,7 @@ class QQDanmuProvider(BaseDanmuProvider):
             if not request.episode_number:
                 if request.media_type != MediaType.movie:
                     return None
-                vid = fallback_vid
+                vid = fallback_vid or await self._resolve_movie_vid(client, cid)
             else:
                 vid = await self._resolve_episode_vid(
                     client,
@@ -85,7 +108,7 @@ class QQDanmuProvider(BaseDanmuProvider):
         match = re.search(r"/x/cover/([^/?#]+)/([^/?#]+)\.html", vendor.url or "")
         if match:
             return match.group(1), match.group(2)
-        match = re.search(r"/x/cover/([^/?#]+)/?", vendor.url or "")
+        match = re.search(r"/x/cover/([^/?#]+?)(?:\.html)?(?:/|\?|#|$)", vendor.url or "")
         if match:
             return match.group(1), vid
         return None, vid
@@ -110,37 +133,7 @@ class QQDanmuProvider(BaseDanmuProvider):
             if match is not None:
                 return match.candidate.external_id if match.candidate else None
 
-        payload = {
-            "has_cache": 1,
-            "page_params": {
-                "page_type": "detail_operation",
-                "page_id": "vsite_episode_list",
-                "id_type": "1",
-                "page_size": "100",
-                "cid": cid,
-                "lid": "0",
-                "req_from": "web_mobile",
-            },
-        }
-        cookies = {
-            "pgv_pvid": "40b67e3b06027f3d",
-            "video_platform": "2",
-            "vversion_name": "8.2.95",
-            "video_bucketid": "4",
-            "video_omgid": "0a1ff6bc9407c0b1cff86ee5d359614d",
-        }
-        items = []
-        try:
-            response = await client.post(
-                "https://pbaccess.video.qq.com/trpc.universal_backend_service.page_server_rpc.PageServer/GetPageData",
-                params={"video_appid": "3000010", "vplatform": "2"},
-                json=payload,
-                cookies=cookies,
-            )
-            response.raise_for_status()
-            items = self._collect_item_params(response.json())
-        except (httpx.HTTPError, ValueError, TypeError):
-            pass
+        items = await self._fetch_legacy_page_items(client, cid)
 
         legacy_episode_numbers = self._episode_number_candidates(
             episode_number,
@@ -498,6 +491,56 @@ class QQDanmuProvider(BaseDanmuProvider):
         except ValueError:
             return None
         return None
+
+    async def _fetch_legacy_page_items(self, client: httpx.AsyncClient, cid: str) -> list:
+        payload = {
+            "has_cache": 1,
+            "page_params": {
+                "page_type": "detail_operation",
+                "page_id": "vsite_episode_list",
+                "id_type": "1",
+                "page_size": "100",
+                "cid": cid,
+                "lid": "0",
+                "req_from": "web_mobile",
+            },
+        }
+        cookies = {
+            "pgv_pvid": "40b67e3b06027f3d",
+            "video_platform": "2",
+            "vversion_name": "8.2.95",
+            "video_bucketid": "4",
+            "video_omgid": "0a1ff6bc9407c0b1cff86ee5d359614d",
+        }
+        try:
+            response = await client.post(
+                "https://pbaccess.video.qq.com/trpc.universal_backend_service.page_server_rpc.PageServer/GetPageData",
+                params={"video_appid": "3000010", "vplatform": "2"},
+                json=payload,
+                cookies=cookies,
+            )
+            response.raise_for_status()
+            return self._collect_item_params(response.json())
+        except (httpx.HTTPError, ValueError, TypeError):
+            return []
+
+    async def _resolve_movie_vid(self, client: httpx.AsyncClient, cid: str) -> str | None:
+        items = await self._fetch_legacy_page_items(client, cid)
+        candidates = self._episode_candidates(items, cid, allow_unscoped_numbered=True)
+        selected = self._select_movie_candidate(candidates)
+        if selected:
+            return selected.external_id
+        return None
+
+    @staticmethod
+    def _select_movie_candidate(candidates: list[DanmuEpisodeCandidate]) -> DanmuEpisodeCandidate | None:
+        eligible = [candidate for candidate in candidates if danmu_episode_matcher._is_regular(candidate)]
+        if not eligible:
+            return None
+        with_duration = [candidate for candidate in eligible if candidate.duration_seconds and candidate.duration_seconds > 0]
+        if with_duration:
+            return max(with_duration, key=lambda candidate: candidate.duration_seconds or 0.0)
+        return eligible[0]
 
     def _collect_item_params(self, payload) -> list:
         result = []

@@ -20,12 +20,13 @@ logger = logging.getLogger("app.integration.danmu")
 
 class DanmuProviderService:
     def __init__(self) -> None:
+        self._qq_provider = QQDanmuProvider()
         self._mgtv_provider = MgtvDanmuProvider()
         self._providers: list[BaseDanmuProvider] = [
             IqiyiDanmuProvider(),
             BilibiliDanmuProvider(),
             YoukuDanmuProvider(),
-            QQDanmuProvider(),
+            self._qq_provider,
             self._mgtv_provider,
         ]
 
@@ -42,11 +43,44 @@ class DanmuProviderService:
         vendors: list[Vendor],
         schedule_platforms: list[SchedulePlatform] | None = None,
     ) -> bool:
+        return self._matches_provider_hint(self._mgtv_provider.matches_platform_hint, vendors, schedule_platforms)
+
+    def fallback_provider_ids(
+        self,
+        vendors: list[Vendor],
+        schedule_platforms: list[SchedulePlatform] | None = None,
+        enabled_provider_ids: list[str] | None = None,
+    ) -> list[str]:
+        enabled = set(enabled_provider_ids) if enabled_provider_ids is not None else {
+            self._qq_provider.provider_id,
+            self._mgtv_provider.provider_id,
+        }
+        matched: list[str] = []
+        if self._qq_provider.provider_id in enabled and self._matches_provider_hint(
+            self._qq_provider.matches_platform_hint,
+            vendors,
+            schedule_platforms,
+        ):
+            matched.append(self._qq_provider.provider_id)
+        if self._mgtv_provider.provider_id in enabled and self._matches_provider_hint(
+            self._mgtv_provider.matches_platform_hint,
+            vendors,
+            schedule_platforms,
+        ):
+            matched.append(self._mgtv_provider.provider_id)
+        return matched
+
+    @staticmethod
+    def _matches_provider_hint(
+        matcher,
+        vendors: list[Vendor],
+        schedule_platforms: list[SchedulePlatform] | None = None,
+    ) -> bool:
         for vendor in vendors or []:
-            if self._mgtv_provider.matches_platform_hint(vendor.id, vendor.name, vendor.url):
+            if matcher(vendor.id, vendor.name, vendor.url):
                 return True
         for platform in schedule_platforms or []:
-            if self._mgtv_provider.matches_platform_hint(platform.id, platform.name, platform.url):
+            if matcher(platform.id, platform.name, platform.url):
                 return True
         return False
 
@@ -59,19 +93,31 @@ class DanmuProviderService:
         season_number: int | None,
         enabled_provider_ids: list[str],
     ) -> list[Vendor] | None:
-        if self._mgtv_provider.provider_id not in set(enabled_provider_ids):
-            return []
-        try:
-            vendor = await self._mgtv_provider.search_vendor(
-                title=title,
-                year=year,
-                media_type=media_type,
-                season_number=season_number,
-            )
-        except Exception as exc:
-            logger.warning("Danmu fallback search failed: provider=mgtv title=%s error=%s", title, exc)
+        enabled = set(enabled_provider_ids)
+        resolved_vendors: list[Vendor] = []
+        had_success = False
+        for provider_id, searcher in (
+            (self._qq_provider.provider_id, self._qq_provider.search_vendor),
+            (self._mgtv_provider.provider_id, self._mgtv_provider.search_vendor),
+        ):
+            if provider_id not in enabled:
+                continue
+            try:
+                vendor = await searcher(
+                    title=title,
+                    year=year,
+                    media_type=media_type,
+                    season_number=season_number,
+                )
+                had_success = True
+            except Exception as exc:
+                logger.warning("Danmu fallback search failed: provider=%s title=%s error=%s", provider_id, title, exc)
+                continue
+            if vendor:
+                resolved_vendors.append(vendor)
+        if not had_success and not resolved_vendors:
             return None
-        return [vendor] if vendor else []
+        return resolved_vendors
 
     async def fetch(
         self,
