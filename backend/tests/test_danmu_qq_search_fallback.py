@@ -201,7 +201,8 @@ async def test_qq_resolve_movie_vid_selects_feature_film_without_episode_number(
     provider = QQDanmuProvider()
     items = [
         {"vid": "trailer01", "title": "电影预告", "is_trailer": "1", "duration": "90"},
-        {"vid": "feature01", "title": "某部电影 正片", "is_trailer": "0", "duration": "6800"},
+        {"vid": "extra01", "title": "独家花絮", "is_trailer": "0", "duration": "900"},
+        {"vid": "feature01", "title": "某部电影 正片", "is_trailer": "0"},
     ]
     with patch.object(provider, "_fetch_legacy_page_items", new=AsyncMock(return_value=items)):
         vid = await provider._resolve_movie_vid(None, "mzc00200movie")  # type: ignore[arg-type]

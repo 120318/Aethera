@@ -534,7 +534,7 @@ class QQDanmuProvider(BaseDanmuProvider):
 
     @staticmethod
     def _select_movie_candidate(candidates: list[DanmuEpisodeCandidate]) -> DanmuEpisodeCandidate | None:
-        eligible = [candidate for candidate in candidates if candidate.external_id and not candidate.excluded]
+        eligible = [candidate for candidate in candidates if danmu_episode_matcher._is_regular(candidate)]
         if not eligible:
             return None
         with_duration = [candidate for candidate in eligible if candidate.duration_seconds and candidate.duration_seconds > 0]
