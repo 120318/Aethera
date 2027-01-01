@@ -154,7 +154,7 @@ def _matches_title(candidate_title: str, normalized_target: str, *, season_numbe
         return False
     if normalized_candidate == normalized_target:
         return season_number is None or season_number <= 1
-    if season_number and season_number > 1:
+    if season_number and season_number >= 1:
         parsed_base, parsed_season = parse_tv_title(candidate_title)
         if parsed_season == season_number and _normalize_title(parsed_base) == normalized_target:
             return True

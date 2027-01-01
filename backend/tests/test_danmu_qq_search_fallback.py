@@ -129,6 +129,36 @@ def test_qq_search_candidate_selection_prefers_main_series_over_previews() -> No
     assert s2_selected is not None
     assert s2_selected.cid == "mzc00200season2"
 
+    # Season 1 with explicit "第一季" suffix also matches
+    s1_payload = {
+        "data": {
+            "areaBoxList": [
+                {
+                    "itemList": [
+                        {
+                            "doc": {"id": "mzc00200season1", "dataType": 2},
+                            "videoInfo": {
+                                "title": "庆余年 第一季",
+                                "year": 2019,
+                                "videoType": 2,
+                                "playSites": [{"enName": "qq", "uiType": 1}],
+                            },
+                        }
+                    ]
+                }
+            ]
+        }
+    }
+    s1_selected = _select_best_candidate(
+        _extract_candidates(json.dumps(s1_payload, ensure_ascii=False)),
+        title="庆余年",
+        year=2019,
+        media_type=MediaType.tv,
+        season_number=1,
+    )
+    assert s1_selected is not None
+    assert s1_selected.cid == "mzc00200season1"
+
 
 @pytest.mark.asyncio
 async def test_source_resolver_resolves_qq_fallback_from_homepage_placeholder_vendor() -> None:
