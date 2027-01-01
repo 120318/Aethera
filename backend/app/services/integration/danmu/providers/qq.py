@@ -65,7 +65,15 @@ class QQDanmuProvider(BaseDanmuProvider):
             if not request.episode_number:
                 if request.media_type != MediaType.movie:
                     return None
-                vid = fallback_vid
+                vid = fallback_vid or await self._resolve_episode_vid(
+                    client,
+                    cid,
+                    1,
+                    None,
+                    absolute_episode_number=None,
+                    season_number=None,
+                    season_linked=False,
+                )
             else:
                 vid = await self._resolve_episode_vid(
                     client,
@@ -108,7 +116,7 @@ class QQDanmuProvider(BaseDanmuProvider):
         match = re.search(r"/x/cover/([^/?#]+)/([^/?#]+)\.html", vendor.url or "")
         if match:
             return match.group(1), match.group(2)
-        match = re.search(r"/x/cover/([^/?#]+?)(?:\.html)?(?:/|$)", vendor.url or "")
+        match = re.search(r"/x/cover/([^/?#]+?)(?:\.html)?(?:/|\?|#|$)", vendor.url or "")
         if match:
             return match.group(1), vid
         return None, vid

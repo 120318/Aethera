@@ -29,6 +29,14 @@ def test_qq_extract_ids_strips_html_suffix_on_cover_url() -> None:
         "mzc00200n2bornb",
         None,
     )
+    assert provider._extract_ids(Vendor(id="qq", name="腾讯视频", url="https://v.qq.com/x/cover/mzc00200n2bornb?foo=bar")) == (
+        "mzc00200n2bornb",
+        None,
+    )
+    assert provider._extract_ids(Vendor(id="qq", name="腾讯视频", url="https://v.qq.com/x/cover/mzc00200n2bornb#section")) == (
+        "mzc00200n2bornb",
+        None,
+    )
     assert provider._extract_ids(
         Vendor(id="qq", name="腾讯视频", url="https://v.qq.com/x/cover/mzc00200n2bornb/f41030hacmv.html")
     ) == ("mzc00200n2bornb", "f41030hacmv")
@@ -90,6 +98,36 @@ def test_qq_search_candidate_selection_prefers_main_series_over_previews() -> No
         season_number=None,
     )
     assert wrong_type is None
+
+    # Chinese season suffix (e.g. "第2季" / "第二季")
+    s2_payload = {
+        "data": {
+            "areaBoxList": [
+                {
+                    "itemList": [
+                        {
+                            "doc": {"id": "mzc00200season2", "dataType": 2},
+                            "videoInfo": {
+                                "title": "庆余年 第二季",
+                                "year": 2024,
+                                "videoType": 2,
+                                "playSites": [{"enName": "qq", "uiType": 1}],
+                            },
+                        }
+                    ]
+                }
+            ]
+        }
+    }
+    s2_selected = _select_best_candidate(
+        _extract_candidates(json.dumps(s2_payload, ensure_ascii=False)),
+        title="庆余年",
+        year=2024,
+        media_type=MediaType.tv,
+        season_number=2,
+    )
+    assert s2_selected is not None
+    assert s2_selected.cid == "mzc00200season2"
 
 
 @pytest.mark.asyncio

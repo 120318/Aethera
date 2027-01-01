@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict
 from app.schemas.domain.media_types import MediaType
 from app.schemas.domain.vendor import Vendor
 from app.services.integration.danmu.utils import vendor_text
+from app.utils.title_parser import parse_tv_title
 
 _QQ_SEARCH_URL = "https://pbaccess.video.qq.com/trpc.videosearch.mobile_search.MultiTerminalSearch/MbSearch?vplatform=2"
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
@@ -154,6 +155,9 @@ def _matches_title(candidate_title: str, normalized_target: str, *, season_numbe
     if normalized_candidate == normalized_target:
         return season_number is None or season_number <= 1
     if season_number and season_number > 1:
+        parsed_base, parsed_season = parse_tv_title(candidate_title)
+        if parsed_season == season_number and _normalize_title(parsed_base) == normalized_target:
+            return True
         return normalized_candidate in {
             f"{normalized_target}{season_number}",
             f"{normalized_target}s{season_number}",
