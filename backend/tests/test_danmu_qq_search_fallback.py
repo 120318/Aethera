@@ -194,3 +194,15 @@ async def test_source_resolver_resolves_qq_fallback_from_homepage_placeholder_ve
     assert resolver.has_fetchable_vendor(result, config) is True
     assert any(v.url == "https://v.qq.com/x/cover/mzc00200n2bornb.html" for v in result.vendors)
     assert resolve_mock.await_args.kwargs["enabled_provider_ids"] == ["qq"]
+
+
+@pytest.mark.asyncio
+async def test_qq_resolve_movie_vid_selects_feature_film_without_episode_number() -> None:
+    provider = QQDanmuProvider()
+    items = [
+        {"vid": "trailer01", "title": "电影预告", "is_trailer": "1", "duration": "90"},
+        {"vid": "feature01", "title": "某部电影 正片", "is_trailer": "0", "duration": "6800"},
+    ]
+    with patch.object(provider, "_fetch_legacy_page_items", new=AsyncMock(return_value=items)):
+        vid = await provider._resolve_movie_vid(None, "mzc00200movie")  # type: ignore[arg-type]
+    assert vid == "feature01"
