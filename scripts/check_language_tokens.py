@@ -46,12 +46,13 @@ UNICODE_ESCAPE_RE = re.compile(r"\\u[0-9A-Fa-f]{4}")
 TOKEN_ALLOWLIST: dict[str, tuple[str, tuple[str, ...]]] = {
     # Platform/provider identity tokens used for matching external data.
     "豆瓣": ("domain_match_token", ("backend/app/clients/douban.py", "frontend/src/i18n/locales/*")),
-    "腾讯": ("domain_match_token", ("backend/app/services/integration/danmu/providers/qq.py", "backend/app/services/domain/resource/parser_rules.py")),
+    "腾讯": ("domain_match_token", ("backend/app/services/integration/danmu/providers/qq.py", "backend/app/services/integration/danmu/providers/qq_search.py", "backend/app/services/domain/resource/parser_rules.py")),
     "腾讯视频": (
         "domain_match_token",
         (
             "backend/alembic/versions/*",
             "backend/app/services/domain/media/schedule/platforms.py",
+            "backend/app/services/integration/danmu/providers/qq_search.py",
             "backend/app/services/domain/resource/parser_rules.py",
             "backend/tests/*",
             "frontend/src/utils/mediaPlatforms.js",

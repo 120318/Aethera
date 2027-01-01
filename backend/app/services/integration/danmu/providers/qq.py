@@ -12,6 +12,7 @@ from app.schemas.domain.media_types import MediaType
 from app.services.integration.danmu.base import BaseDanmuProvider
 from app.services.integration.danmu.episode_matching import danmu_episode_matcher
 from app.services.integration.danmu.models import DanmuEpisodeCandidate, DanmuEpisodeMatch, DanmuFetchInput, DanmuFetchResult
+from app.services.integration.danmu.providers.qq_search import matches_qq_platform_hint, search_qq_vendor
 from app.services.integration.danmu.utils import first_query_value, parse_qq_json, parse_query_from_deeplink, vendor_text
 from app.utils.title_parser import parse_tv_title
 
@@ -27,8 +28,30 @@ class QQDanmuProvider(BaseDanmuProvider):
     _vector_page_url = "https://pbaccess.video.qq.com/trpc.vector_layout.page_view.PageService/getPage"
 
     def supports(self, vendor: Vendor) -> bool:
-        text = " ".join([vendor_text(vendor.id), vendor_text(vendor.name), vendor_text(vendor.url)])
-        return "qq" in text or "tencent" in text or "腾讯" in text
+        return self.matches_platform_hint(vendor.id, vendor.name, vendor.url)
+
+    @staticmethod
+    def matches_platform_hint(
+        vendor_id: str | None,
+        vendor_name: str | None,
+        vendor_url: str | None,
+    ) -> bool:
+        return matches_qq_platform_hint(vendor_id, vendor_name, vendor_url)
+
+    async def search_vendor(
+        self,
+        *,
+        title: str,
+        year: int | None,
+        media_type: MediaType | None,
+        season_number: int | None,
+    ) -> Vendor | None:
+        return await search_qq_vendor(
+            title=title,
+            year=year,
+            media_type=media_type,
+            season_number=season_number,
+        )
 
     def can_fetch(self, vendor: Vendor) -> bool:
         cid, _ = self._extract_ids(vendor)
@@ -85,7 +108,7 @@ class QQDanmuProvider(BaseDanmuProvider):
         match = re.search(r"/x/cover/([^/?#]+)/([^/?#]+)\.html", vendor.url or "")
         if match:
             return match.group(1), match.group(2)
-        match = re.search(r"/x/cover/([^/?#]+)/?", vendor.url or "")
+        match = re.search(r"/x/cover/([^/?#]+?)(?:\.html)?(?:/|$)", vendor.url or "")
         if match:
             return match.group(1), vid
         return None, vid

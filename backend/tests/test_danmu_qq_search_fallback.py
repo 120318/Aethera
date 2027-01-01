@@ -1,0 +1,123 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import sys
+from unittest.mock import AsyncMock, patch
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from app.schemas.config import DanmuAddonConfig
+from app.schemas.domain.media import MediaFullInfo
+from app.schemas.domain.media_types import MediaType
+from app.schemas.domain.vendor import Vendor
+from app.schemas.media_id import MediaID
+from app.services.application.workflows.danmu.source_resolver import DanmuSourceResolver
+from app.services.integration.danmu.providers.qq import QQDanmuProvider
+from app.services.integration.danmu.providers.qq_search import _extract_candidates, _select_best_candidate
+
+
+def test_qq_extract_ids_strips_html_suffix_on_cover_url() -> None:
+    provider = QQDanmuProvider()
+    assert provider._extract_ids(Vendor(id="qq", name="腾讯视频", url="https://v.qq.com/x/cover/mzc00200n2bornb.html")) == (
+        "mzc00200n2bornb",
+        None,
+    )
+    assert provider._extract_ids(Vendor(id="qq", name="腾讯视频", url="https://v.qq.com/x/cover/mzc00200n2bornb/")) == (
+        "mzc00200n2bornb",
+        None,
+    )
+    assert provider._extract_ids(
+        Vendor(id="qq", name="腾讯视频", url="https://v.qq.com/x/cover/mzc00200n2bornb/f41030hacmv.html")
+    ) == ("mzc00200n2bornb", "f41030hacmv")
+    assert provider.can_fetch(Vendor(id="2007", name="腾讯视频", url="https://v.qq.com/")) is False
+    assert provider.can_fetch(Vendor(id="qq", name="腾讯视频", url="https://v.qq.com/x/cover/mzc00200n2bornb.html")) is True
+
+
+def test_qq_search_candidate_selection_prefers_main_series_over_previews() -> None:
+    payload = {
+        "data": {
+            "areaBoxList": [
+                {
+                    "boxId": "MainNeed",
+                    "itemList": [
+                        {
+                            "doc": {"id": "mzc0032nv9de39r", "dataType": 2},
+                            "videoInfo": {
+                                "title": "<em>芳名三九</em>：超前看",
+                                "year": 0,
+                                "videoType": 2,
+                                "playSites": [{"enName": "qq", "uiType": 2}],
+                            },
+                        },
+                        {
+                            "doc": {"id": "mzc00200n2bornb", "dataType": 2},
+                            "videoInfo": {
+                                "title": "<em>芳名三九</em>",
+                                "year": 2027,
+                                "videoType": 2,
+                                "playSites": [{"enName": "qq", "uiType": 1}],
+                            },
+                        },
+                    ],
+                }
+            ]
+        }
+    }
+    candidates = _extract_candidates(json.dumps(payload, ensure_ascii=False))
+    selected = _select_best_candidate(
+        candidates,
+        title="芳名三九",
+        year=2027,
+        media_type=MediaType.tv,
+        season_number=1,
+    )
+    assert selected is not None
+    assert selected.cid == "mzc00200n2bornb"
+
+    wrong_type = _select_best_candidate(
+        candidates,
+        title="芳名三九",
+        year=2027,
+        media_type=MediaType.movie,
+        season_number=None,
+    )
+    assert wrong_type is None
+
+
+@pytest.mark.asyncio
+async def test_source_resolver_resolves_qq_fallback_from_homepage_placeholder_vendor() -> None:
+    resolver = DanmuSourceResolver()
+    media_id = MediaID.model_validate("tmdb:tv:294442")
+    media = MediaFullInfo(
+        media_id=media_id,
+        title="芳名三九",
+        year=2027,
+        media_type=MediaType.tv,
+        vendors=[Vendor(id="2007", name="腾讯视频", url="https://v.qq.com/")],
+    )
+    config = DanmuAddonConfig(enabled=True, providers=["iqiyi", "qq", "mgtv"], directory_ids=["dir-1"])
+    resolved_vendor = Vendor(
+        id="qq",
+        name="腾讯视频",
+        url="https://v.qq.com/x/cover/mzc00200n2bornb.html",
+        source_season_number=1,
+    )
+
+    with (
+        patch("app.services.application.workflows.danmu.source_resolver.media_service.info", new=AsyncMock(return_value=media)),
+        patch("app.services.application.workflows.danmu.source_resolver.cache_service.read", new=AsyncMock(return_value=None)),
+        patch("app.services.application.workflows.danmu.source_resolver.cache_service.set", new=AsyncMock()),
+        patch(
+            "app.services.application.workflows.danmu.source_resolver.danmu_provider_service.resolve_fallback_vendors",
+            new=AsyncMock(return_value=[resolved_vendor]),
+        ) as resolve_mock,
+    ):
+        result = await resolver.media_with_fetchable_source(media_id, season_number=1, config=config)
+
+    assert result is not None
+    assert resolver.has_fetchable_vendor(result, config) is True
+    assert any(v.url == "https://v.qq.com/x/cover/mzc00200n2bornb.html" for v in result.vendors)
+    assert resolve_mock.await_args.kwargs["enabled_provider_ids"] == ["qq"]
