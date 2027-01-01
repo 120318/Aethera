@@ -63,7 +63,12 @@ def test_qq_search_candidate_selection_prefers_main_series_over_previews() -> No
                         },
                     ],
                 }
-            ]
+            ],
+            "normalList": {
+                "itemList": [
+                    {"doc": {"id": "MainNeed", "dataType": 1}, "videoInfo": None},
+                ]
+            },
         }
     }
     candidates = _extract_candidates(json.dumps(payload, ensure_ascii=False))

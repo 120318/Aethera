@@ -5,7 +5,7 @@ import re
 from uuid import uuid4
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 
 from app.schemas.domain.media_types import MediaType
 from app.schemas.domain.vendor import Vendor
@@ -33,32 +33,32 @@ class _QQSearchDoc(BaseModel):
 
 class _QQSearchVideoInfo(BaseModel):
     model_config = ConfigDict(extra="ignore")
-    title: str = ""
+    title: str | None = ""
     year: int | None = None
     videoType: int | None = None
-    playSites: list[_QQPlaySite] = Field(default_factory=list)
+    playSites: list[_QQPlaySite] | None = None
 
 
 class _QQSearchItem(BaseModel):
     model_config = ConfigDict(extra="ignore")
-    doc: _QQSearchDoc = Field(default_factory=_QQSearchDoc)
-    videoInfo: _QQSearchVideoInfo = Field(default_factory=_QQSearchVideoInfo)
+    doc: _QQSearchDoc | None = None
+    videoInfo: _QQSearchVideoInfo | None = None
 
 
 class _QQSearchBox(BaseModel):
     model_config = ConfigDict(extra="ignore")
-    itemList: list[_QQSearchItem] = Field(default_factory=list)
+    itemList: list[_QQSearchItem] | None = None
 
 
 class _QQSearchData(BaseModel):
     model_config = ConfigDict(extra="ignore")
-    areaBoxList: list[_QQSearchBox] = Field(default_factory=list)
-    normalList: _QQSearchBox = Field(default_factory=_QQSearchBox)
+    areaBoxList: list[_QQSearchBox] | None = None
+    normalList: _QQSearchBox | None = None
 
 
 class _QQSearchResponse(BaseModel):
     model_config = ConfigDict(extra="ignore")
-    data: _QQSearchData = Field(default_factory=_QQSearchData)
+    data: _QQSearchData | None = None
 
 
 @dataclass(frozen=True)
@@ -102,23 +102,28 @@ def _matches_media_type(video_type: int | None, media_type: MediaType | None) ->
 
 def _extract_candidates(payload_json: str) -> list[_QQSearchCandidate]:
     parsed = _QQSearchResponse.model_validate_json(payload_json)
+    if parsed.data is None:
+        return []
     raw_items: list[_QQSearchItem] = []
-    for box in parsed.data.areaBoxList:
-        raw_items.extend(box.itemList)
-    raw_items.extend(parsed.data.normalList.itemList)
+    for box in parsed.data.areaBoxList or []:
+        raw_items.extend(box.itemList or [])
+    if parsed.data.normalList is not None:
+        raw_items.extend(parsed.data.normalList.itemList or [])
 
     candidates: list[_QQSearchCandidate] = []
     seen_cids: set[str] = set()
     for item in raw_items:
+        if item.doc is None or item.videoInfo is None:
+            continue
         cid = item.doc.id.strip()
         if not cid or cid in seen_cids or item.doc.dataType != 2:
             continue
-        title = _clean_title(item.videoInfo.title)
+        title = _clean_title(item.videoInfo.title or "")
         if not title:
             continue
         has_any_qq = False
         has_main_qq = False
-        for site in item.videoInfo.playSites:
+        for site in item.videoInfo.playSites or []:
             if site.enName.lower() == "qq":
                 has_any_qq = True
                 if site.uiType == 1:
